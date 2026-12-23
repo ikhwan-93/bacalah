@@ -11,6 +11,13 @@ upsertManga:
 INSERT OR REPLACE INTO manga(id, title, coverFileName, contentRating, readingDirection, addedAt)
 VALUES (?, ?, ?, ?, ?, ?);
 
+insertMangaIfAbsent:
+INSERT OR IGNORE INTO manga(id, title, coverFileName, contentRating, readingDirection, addedAt)
+VALUES (?, ?, ?, ?, ?, ?);
+
+updateMangaDetails:
+UPDATE manga SET title = ?, coverFileName = ?, contentRating = ? WHERE id = ?;
+
 selectMangaById:
 SELECT * FROM manga WHERE id = ?;
 

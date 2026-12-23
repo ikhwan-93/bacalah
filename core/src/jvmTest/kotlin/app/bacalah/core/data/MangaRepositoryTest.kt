@@ -1,0 +1,376 @@
+package app.bacalah.core.data
+
+import app.bacalah.core.FakeMangaDexApi
+import app.bacalah.core.db.BacalahDb
+import app.bacalah.core.model.Chapter
+import app.bacalah.core.model.ChapterId
+import app.bacalah.core.model.ChapterPage
+import app.bacalah.core.model.ChapterRow
+import app.bacalah.core.model.ContentRating
+import app.bacalah.core.model.GroupId
+import app.bacalah.core.model.Manga
+import app.bacalah.core.model.MangaId
+import app.bacalah.core.model.MangaStatistics
+import app.bacalah.core.model.PublicationStatus
+import app.bacalah.core.model.ReadingDirection
+import app.bacalah.core.model.ScanlationGroup
+import app.bacalah.core.network.MangaDexException
+import app.bacalah.core.network.MangaDexJson
+import app.bacalah.core.testDb
+import app.bacalah.core.testSettings
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.fail
+import kotlin.time.Instant
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+
+class MangaRepositoryTest {
+    private val mangaId = MangaId("manga-1")
+    private val groupA = ScanlationGroup(GroupId("group-a"), "Group A")
+    private val groupB = ScanlationGroup(GroupId("group-b"), "Group B")
+
+    @Test fun details_saves_the_manga_and_combines_statistics() = runTest {
+        val db = testDb()
+        val settings = testSettings()
+        settings.setLanguage("ja")
+        val fake = FakeMangaDexApi()
+        val refreshed = manga(
+            id = "manga-1",
+            title = "Prisoner",
+            coverFileName = "cover-1.png",
+            contentRating = ContentRating.SUGGESTIVE,
+        )
+        val statistics = MangaStatistics(mangaId, rating = 8.5, votes = 6, follows = 10L)
+        fake.mangaResults += listOf(refreshed)
+        fake.statisticsResults += statistics
+        val repository = MangaRepository(fake, db, settings)
+
+        val details = repository.details(mangaId)
+
+        assertEquals(MangaDetails(refreshed, statistics), details)
+        assertEquals(listOf(mangaId), fake.mangaCalls.single().ids)
+        assertEquals("ja", fake.mangaCalls.single().language)
+        assertEquals(listOf(mangaId), fake.statisticsCalls)
+        assertTrue(fake.batchStatisticsCalls.isEmpty())
+
+        val row = assertNotNull(db.mangaQueries.selectMangaById("manga-1").executeAsOneOrNull())
+        assertEquals("Prisoner", row.title)
+        assertEquals("cover-1.png", row.coverFileName)
+        assertEquals("suggestive", row.contentRating)
+        assertNull(row.readingDirection)
+        assertTrue(row.addedAt > 0L)
+    }
+
+    @Test fun details_keeps_stored_reading_direction_and_added_time() = runTest {
+        val db = testDb()
+        db.mangaQueries.upsertManga(
+            id = "manga-1",
+            title = "Old title",
+            coverFileName = "old.png",
+            contentRating = "safe",
+            readingDirection = ReadingDirection.LEFT_TO_RIGHT.name,
+            addedAt = 1234L,
+        )
+        val fake = FakeMangaDexApi()
+        fake.mangaResults += listOf(
+            manga(
+                id = "manga-1",
+                title = "New title",
+                coverFileName = "new.png",
+                contentRating = ContentRating.EROTICA,
+            ),
+        )
+        val repository = MangaRepository(fake, db, testSettings())
+
+        repository.details(mangaId)
+
+        val row = assertNotNull(db.mangaQueries.selectMangaById("manga-1").executeAsOneOrNull())
+        assertEquals("New title", row.title)
+        assertEquals("new.png", row.coverFileName)
+        assertEquals("erotica", row.contentRating)
+        assertEquals("LEFT_TO_RIGHT", row.readingDirection)
+        assertEquals(1234L, row.addedAt)
+    }
+
+    @Test fun details_throws_when_the_api_returns_no_manga() = runTest {
+        val fake = FakeMangaDexApi()
+        val repository = MangaRepository(fake, testDb(), testSettings())
+
+        val error = failsWith<MangaDexException.Unexpected> { repository.details(mangaId) }
+
+        assertEquals("manga not found: manga-1", error.message)
+        assertEquals(1, fake.mangaCalls.size)
+        assertTrue(fake.statisticsCalls.isEmpty())
+    }
+
+    @Test fun chapters_emits_stored_rows_then_refreshed_rows() = runTest {
+        val db = testDb()
+        val settings = testSettings()
+        settings.setLanguage("fr")
+        settings.setShowAdultContent(true)
+        val stored = chapter("c-old", number = "0", groups = listOf(groupA), unavailable = true)
+        storeChapter(db, stored, index = 0)
+        val first = chapter("c1", volume = "1", number = "1", title = "Start", groups = listOf(groupA))
+        val second = chapter("c2", volume = "1", number = "2", title = "Next", groups = listOf(groupB))
+        val fake = FakeMangaDexApi()
+        fake.chaptersResults += ChapterPage(listOf(first, second), offset = 0, total = 2)
+        val repository = MangaRepository(fake, db, settings)
+
+        val emissions = repository.chapters(mangaId).toList()
+
+        assertEquals(2, emissions.size)
+        assertEquals(ChapterMerger.merge(listOf(stored)), emissions[0])
+        assertEquals(ChapterMerger.merge(listOf(first, second)), emissions[1])
+        val call = fake.chaptersCalls.single()
+        assertEquals(mangaId, call.mangaId)
+        assertEquals(settings.contentPolicy.first(), call.policy)
+        assertEquals(0, call.offset)
+        assertEquals(500, call.limit)
+
+        val rows = db.chapterQueries.selectChaptersByManga("manga-1").executeAsList()
+        assertEquals(listOf("c1", "c2"), rows.map { it.id })
+        assertEquals(
+            listOf(
+                """[{"id":"group-a","name":"Group A"}]""",
+                """[{"id":"group-b","name":"Group B"}]""",
+            ),
+            rows.map { it.groups },
+        )
+        assertEquals(listOf(0L, 1L), rows.map { it.chapterIndex })
+    }
+
+    @Test fun chapters_fetches_every_page_of_a_long_feed() = runTest {
+        val db = testDb()
+        val all = (1..1200).map { number -> chapter("c$number", volume = "1", number = number.toString()) }
+        val fake = FakeMangaDexApi()
+        fake.chaptersResults += ChapterPage(all.subList(0, 500), offset = 0, total = 1200)
+        fake.chaptersResults += ChapterPage(all.subList(500, 1000), offset = 500, total = 1200)
+        fake.chaptersResults += ChapterPage(all.subList(1000, 1200), offset = 1000, total = 1200)
+        val repository = MangaRepository(fake, db, testSettings())
+
+        val emissions = repository.chapters(mangaId).toList()
+
+        assertEquals(listOf(0, 500, 1000), fake.chaptersCalls.map { it.offset })
+        assertTrue(fake.chaptersCalls.all { it.limit == 500 })
+        val rows = emissions.last()
+        assertEquals(1200, rows.size)
+        assertEquals("1", rows.first().number)
+        assertEquals("1200", rows.last().number)
+        assertEquals(1200, db.chapterQueries.selectChaptersByManga("manga-1").executeAsList().size)
+    }
+
+    @Test fun chapters_stores_reading_order_index() = runTest {
+        val db = testDb()
+        val fetched = listOf(
+            chapter("c10", volume = "1", number = "10"),
+            chapter("c2", volume = "1", number = "2"),
+            chapter("c1-a", volume = "1", number = "1", groups = listOf(groupA)),
+            chapter("c1-b", volume = "1", number = "1", groups = listOf(groupB)),
+            chapter("c-extra", volume = "2", number = "Extra", publishAt = "2024-02-01T00:00:00Z"),
+        )
+        val fake = FakeMangaDexApi()
+        fake.chaptersResults += ChapterPage(fetched, offset = 0, total = fetched.size)
+        val repository = MangaRepository(fake, db, testSettings())
+
+        val emissions = repository.chapters(mangaId).toList()
+        val rows = emissions.last()
+
+        assertEquals(listOf("1" to "1", "1" to "2", "1" to "10", "2" to "Extra"), rows.map { it.volume to it.number })
+        val expectedIndex = rows.withIndex().flatMap { (index, row) ->
+            row.chapters.map { it.id.value to index.toLong() }
+        }.toMap()
+        val stored = db.chapterQueries.selectChaptersByManga("manga-1").executeAsList()
+        assertEquals(expectedIndex, stored.associate { it.id to it.chapterIndex })
+        assertEquals(setOf(0L, 1L, 2L, 3L), stored.map { it.chapterIndex }.toSet())
+        assertEquals(rows, repository.searchChapters(mangaId, ""))
+    }
+
+    @Test fun chapters_emits_empty_cache_then_propagates_network_error() = runTest {
+        val fake = FakeMangaDexApi()
+        fake.failure = MangaDexException.Network(null)
+        val repository = MangaRepository(fake, testDb(), testSettings())
+        val emissions = mutableListOf<List<ChapterRow>>()
+
+        val error = failsWith<MangaDexException.Network> {
+            repository.chapters(mangaId).collect { emissions += it }
+        }
+
+        assertIs<MangaDexException.Network>(error)
+        assertEquals(listOf(emptyList<ChapterRow>()), emissions)
+        assertEquals(3, fake.chaptersCalls.size)
+    }
+
+    @Test fun search_chapters_filters_stored_rows() = runTest {
+        val db = testDb()
+        val fake = FakeMangaDexApi()
+        val repository = MangaRepository(fake, db, testSettings())
+        assertEquals(emptyList(), repository.searchChapters(mangaId, "12"))
+        assertTrue(fake.chaptersCalls.isEmpty())
+
+        val c12 = chapter("c12", volume = "1", number = "12")
+        val c12_5 = chapter("c12-5", volume = "1", number = "12.5")
+        val cVolume3 = chapter("c3", volume = "3", number = "1")
+        val cTitle = chapter("c-extra", volume = "2", number = "Extra", title = "The Extra Story")
+        listOf(c12, c12_5, cVolume3, cTitle).forEachIndexed { index, chapter ->
+            storeChapter(db, chapter, index.toLong())
+        }
+
+        assertEquals(
+            listOf("1" to "12", "1" to "12.5"),
+            repository.searchChapters(mangaId, "12").map { it.volume to it.number },
+        )
+        assertEquals(
+            listOf("3" to "1"),
+            repository.searchChapters(mangaId, "3").map { it.volume to it.number },
+        )
+        assertEquals(
+            listOf("2" to "Extra"),
+            repository.searchChapters(mangaId, "extra story").map { it.volume to it.number },
+        )
+        assertEquals(4, repository.searchChapters(mangaId, "").size)
+        assertEquals(
+            emptyList(),
+            repository.searchChapters(mangaId, "not there"),
+        )
+        assertTrue(fake.chaptersCalls.isEmpty())
+    }
+
+    @Test fun chapter_uses_stored_chapter_without_network() = runTest {
+        val db = testDb()
+        val stored = chapter("c-stored", number = "1", groups = listOf(groupA), unavailable = true)
+        storeChapter(db, stored, index = 0)
+        val fake = FakeMangaDexApi()
+        fake.failure = MangaDexException.Network(null)
+        val repository = MangaRepository(fake, db, testSettings())
+
+        assertEquals(stored, repository.chapter(ChapterId("c-stored")))
+        assertTrue(fake.chapterCalls.isEmpty())
+    }
+
+    @Test fun chapter_falls_back_to_network_and_returns_null_when_missing() = runTest {
+        val db = testDb()
+        val fake = FakeMangaDexApi()
+        val remote = chapter("c-remote", number = "7", groups = listOf(groupB))
+        fake.chapterResults += remote
+        fake.chapterResults += null
+        val repository = MangaRepository(fake, db, testSettings())
+
+        assertEquals(remote, repository.chapter(ChapterId("c-remote")))
+        assertNull(repository.chapter(ChapterId("c-missing")))
+        assertEquals(listOf(ChapterId("c-remote"), ChapterId("c-missing")), fake.chapterCalls)
+
+        fake.failure = MangaDexException.Network(null)
+        val error = failsWith<MangaDexException.Network> {
+            repository.chapter(ChapterId("c-offline"))
+        }
+        assertIs<MangaDexException.Network>(error)
+        assertEquals(
+            listOf("c-remote", "c-missing", "c-offline", "c-offline", "c-offline"),
+            fake.chapterCalls.map { it.value },
+        )
+    }
+
+    @Test fun offline_with_empty_cache_ends_in_network_error() = runTest {
+        val fake = FakeMangaDexApi()
+        fake.failure = MangaDexException.Network(null)
+        val repository = MangaRepository(fake, testDb(), testSettings())
+
+        val error = failsWith<MangaDexException.Network> { repository.details(mangaId) }
+
+        assertIs<MangaDexException.Network>(error)
+        assertEquals(3, fake.mangaCalls.size)
+        assertTrue(fake.mangaCalls.all { it.ids == listOf(mangaId) })
+        assertTrue(fake.statisticsCalls.isEmpty())
+    }
+
+    private fun manga(
+        id: String,
+        title: String = "Prison",
+        coverFileName: String? = "cover.png",
+        contentRating: ContentRating = ContentRating.SAFE,
+    ) = Manga(
+        id = MangaId(id),
+        title = title,
+        altTitles = emptyList(),
+        description = null,
+        coverFileName = coverFileName,
+        authors = listOf("Author"),
+        artists = listOf("Artist"),
+        tags = emptyList(),
+        status = PublicationStatus.ONGOING,
+        year = 2020,
+        contentRating = contentRating,
+        originalLanguage = "ja",
+        availableLanguages = listOf("en"),
+        lastVolume = null,
+        lastChapter = null,
+        updatedAt = Instant.parse("2025-02-16T14:35:54Z"),
+    )
+
+    private fun chapter(
+        id: String,
+        volume: String? = null,
+        number: String? = null,
+        title: String? = null,
+        groups: List<ScanlationGroup> = listOf(groupA),
+        mangaId: String = "manga-1",
+        language: String = "en",
+        pages: Int = 20,
+        publishAt: String = "2024-01-01T00:00:00Z",
+        externalUrl: String? = null,
+        unavailable: Boolean = false,
+    ) = Chapter(
+        id = ChapterId(id),
+        mangaId = MangaId(mangaId),
+        volume = volume,
+        number = number,
+        title = title,
+        language = language,
+        pages = pages,
+        publishAt = Instant.parse(publishAt),
+        externalUrl = externalUrl,
+        unavailable = unavailable,
+        groups = groups,
+    )
+
+    private fun storeChapter(db: BacalahDb, chapter: Chapter, index: Long) {
+        db.chapterQueries.upsertChapter(
+            id = chapter.id.value,
+            mangaId = chapter.mangaId.value,
+            volume = chapter.volume,
+            number = chapter.number,
+            title = chapter.title,
+            language = chapter.language,
+            pages = chapter.pages.toLong(),
+            publishAt = chapter.publishAt.toEpochMilliseconds(),
+            externalUrl = chapter.externalUrl,
+            unavailable = if (chapter.unavailable) 1L else 0L,
+            groups = MangaDexJson.encodeToString(
+                ListSerializer(StoredGroup.serializer()),
+                chapter.groups.map { StoredGroup(it.id.value, it.name) },
+            ),
+            chapterIndex = index,
+        )
+    }
+
+    private suspend inline fun <reified T : Throwable> failsWith(block: suspend () -> Unit): T {
+        try {
+            block()
+        } catch (e: Throwable) {
+            if (e is T) return e
+            throw AssertionError("Expected ${T::class.simpleName} but got $e", e)
+        }
+        fail("Expected ${T::class.simpleName} but the call succeeded")
+    }
+
+    @Serializable
+    private data class StoredGroup(val id: String, val name: String)
+}
