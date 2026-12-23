@@ -24,7 +24,7 @@ selectDownload:
 SELECT * FROM download WHERE chapterId = ?;
 
 selectDownloads:
-SELECT * FROM download ORDER BY updatedAt ASC;
+SELECT * FROM download ORDER BY updatedAt ASC, chapterId ASC;
 
 selectNextQueued:
 SELECT * FROM download WHERE state = 'QUEUED' ORDER BY updatedAt ASC, chapterId ASC LIMIT 1;
@@ -38,11 +38,19 @@ DELETE FROM download WHERE chapterId = ?;
 markDownloadingAsPaused:
 UPDATE download SET state = 'PAUSED' WHERE state = 'DOWNLOADING';
 
+/**
+ * Pauses a chapter that can still stop: QUEUED, DOWNLOADING or FAILED. A COMPLETED chapter is left alone, so
+ * pausing a finished download keeps its state and its page file names and the chapter still opens offline.
+ */
 pauseDownload:
-UPDATE download SET state = 'PAUSED' WHERE chapterId = ?;
+UPDATE download SET state = 'PAUSED' WHERE chapterId = ? AND state IN ('QUEUED', 'DOWNLOADING', 'FAILED');
 
+/**
+ * Queues a chapter that can still run: QUEUED, PAUSED or FAILED. A COMPLETED chapter is left alone, so
+ * resuming a finished download never sets it back to QUEUED and downloads its pages again.
+ */
 resumeDownload:
-UPDATE download SET state = 'QUEUED' WHERE chapterId = ?;
+UPDATE download SET state = 'QUEUED' WHERE chapterId = ? AND state IN ('QUEUED', 'PAUSED', 'FAILED');
 
 /**
  * Picks a queued chapter up: only a QUEUED row may start, so a pause that landed first is not undone.
@@ -59,7 +67,9 @@ UPDATE download SET state = ?, pagesDone = ?, updatedAt = ? WHERE chapterId = ?;
 
 /**
  * The worker's progress write, only for a row that is still DOWNLOADING: a pause that lands while a window is
- * in flight is not undone by that window's progress write.
+ * in flight is not followed by a stale pagesDone for the pages that window went on to store. The statement
+ * writes only pagesDone and updatedAt, never state, so a pause is not undone and pageFiles (written once by
+ * completeDownload) is left alone.
  */
 recordDownloadProgress:
 UPDATE download SET pagesDone = ?, updatedAt = ? WHERE chapterId = ? AND state = 'DOWNLOADING';

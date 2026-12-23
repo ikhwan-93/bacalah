@@ -52,9 +52,16 @@ data class Download(
  * chapter becomes `COMPLETED`.
  *
  * A failure of the page server or of a page fetch marks the chapter `FAILED` and the loop moves on to the
- * next queued chapter; nothing but cancellation stops the loop. [cancel] deletes the chapter's pages through
- * [PageStore.removeAll] and then the row, which is also how a finished download is deleted. [now] is read for
- * every timestamp written, so tests can control the clock.
+ * next queued chapter; nothing but cancellation stops the loop. A failure that escapes the loop body pauses
+ * whatever row was left `DOWNLOADING`, so no row stays running with no worker behind it. [cancel] deletes the
+ * chapter's row and then its pages through [PageStore.removeAll], which is also how a finished download is
+ * deleted; the row goes even when a page cannot be deleted. [now] is read for every timestamp written, so
+ * tests can control the clock.
+ *
+ * **One repository instance exists per process.** The worker is the only downloader: the start-up sweep would
+ * pause the live download of a second instance, and two workers would take the same rows and fetch the same
+ * pages twice. [scope] should run on `Dispatchers.Default` (or another background dispatcher, never `Main`),
+ * because the worker performs SQLite writes and page file work between the suspending steps.
  */
 class DownloadRepository(
     private val api: MangaDexApi,
@@ -78,7 +85,17 @@ class DownloadRepository(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    // A database failure must not end the worker; the next wake tries the queue again.
+                    // A database failure must not end the worker; the next wake tries the queue again. This
+                    // worker is the only downloader and is not downloading at this moment, so any row still
+                    // DOWNLOADING was abandoned by the pass that just failed: park it as PAUSED, or
+                    // selectNextQueued would skip it until the next app start.
+                    try {
+                        db.downloadQueries.markDownloadingAsPaused()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // The row stays DOWNLOADING and the next app start sweeps it; nothing else to do here.
+                    }
                 }
             }
         }
@@ -114,24 +131,34 @@ class DownloadRepository(
         wakes.trySend(Unit)
     }
 
-    /** Stops the chapter after the window in progress; the pages already stored stay for [resume]. */
+    /**
+     * Stops a `QUEUED`, `DOWNLOADING` or `FAILED` chapter after the window in progress; the pages already
+     * stored stay for [resume]. A `COMPLETED` chapter is left `COMPLETED` with its page file names, so it
+     * keeps opening offline.
+     */
     suspend fun pause(chapterId: ChapterId) {
         db.downloadQueries.pauseDownload(chapterId.value)
     }
 
-    /** Queues a paused or failed chapter again and wakes the worker, which skips the pages already stored. */
+    /**
+     * Queues a `QUEUED`, `PAUSED` or `FAILED` chapter again and wakes the worker, which skips the pages
+     * already stored. A `COMPLETED` chapter is left alone: it is not queued and its pages are not fetched
+     * again.
+     */
     suspend fun resume(chapterId: ChapterId) {
         db.downloadQueries.resumeDownload(chapterId.value)
         wakes.trySend(Unit)
     }
 
     /**
-     * Deletes the chapter's stored pages and then its row, whether the download finished, paused or failed.
-     * The worker re-reads the row between windows, so a deleted row is enough to stop it.
+     * Deletes the chapter's row and then its stored pages, whether the download finished, paused or failed.
+     * The worker re-reads the row between windows, so a deleted row is enough to stop it. The row goes first:
+     * when a page file cannot be deleted (a locked file on Windows) the download is still gone from the list,
+     * and the deletion error propagates so the caller can call [cancel] again to retry the page cleanup.
      */
     suspend fun cancel(chapterId: ChapterId) {
-        downloadStore.removeAll(PageKey("downloaded/${chapterId.value}"))
         db.downloadQueries.deleteDownload(chapterId.value)
+        downloadStore.removeAll(PageKey.downloadedChapter(chapterId))
     }
 
     /** True only when [chapterId] has a row whose state is [DownloadState.COMPLETED]. */
@@ -225,7 +252,7 @@ class DownloadRepository(
     private suspend fun keepDownloading(chapterId: String): Boolean {
         when (db.downloadQueries.selectDownload(chapterId).executeAsOneOrNull()?.state) {
             DOWNLOADING -> return true
-            null -> downloadStore.removeAll(PageKey("downloaded/$chapterId"))
+            null -> downloadStore.removeAll(PageKey.downloadedChapter(ChapterId(chapterId)))
         }
         return false
     }

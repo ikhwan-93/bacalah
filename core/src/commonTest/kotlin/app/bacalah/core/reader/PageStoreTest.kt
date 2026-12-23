@@ -133,6 +133,17 @@ class PageStoreTest {
         assertTrue(online != downloaded)
     }
 
+    @Test fun the_downloaded_chapter_key_is_the_directory_of_its_pages() {
+        val chapter = ChapterId("chapter-1")
+
+        assertEquals("downloaded/chapter-1", PageKey.downloadedChapter(chapter).value)
+        assertEquals(
+            "downloaded/chapter-1",
+            PageKey.downloaded(chapter, "01.jpg").value.substringBeforeLast('/'),
+            "the chapter key and the page keys disagree on the directory cancel deletes",
+        )
+    }
+
     @Test fun total_bytes_of_an_empty_store_is_zero() = runTest {
         val store = PageStore(FakeFileSystem(), root, maxBytes = 1000)
 

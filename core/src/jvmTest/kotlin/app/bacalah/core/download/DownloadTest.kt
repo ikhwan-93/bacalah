@@ -20,6 +20,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
@@ -29,6 +30,9 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
+import okio.FileSystem
+import okio.ForwardingFileSystem
+import okio.IOException
 import okio.Path
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
@@ -41,7 +45,21 @@ class DownloadTest {
     private val root = "/downloads".toPath()
 
     private var time = 1_000L
-    private val now: () -> Long = { time }
+
+    /** How many times [now] was read; a test can make one of those reads fail. */
+    private var nowCalls = 0
+
+    /** One-shot: the [now] call with this number throws, so a failure escapes the worker's loop body. */
+    private var nowFailsOnCall: Int? = null
+
+    private val now: () -> Long = {
+        nowCalls++
+        if (nowCalls == nowFailsOnCall) {
+            nowFailsOnCall = null
+            throw IllegalStateException("clock failure")
+        }
+        time
+    }
 
     /**
      * Records a fetch when the worker asks for it, then parks until [allow] sends a permit, so a test can hold
@@ -66,10 +84,27 @@ class DownloadTest {
         }
     }
 
+    /** Delegates to [delegate], but `delete` refuses a path [failWhen] matches, like a file another program holds open. */
+    private class UndeletableFileSystem(
+        delegate: FileSystem,
+        private val failWhen: (Path) -> Boolean,
+    ) : ForwardingFileSystem(delegate) {
+        var failures = 0
+            private set
+
+        override fun delete(path: Path, mustExist: Boolean) {
+            if (failWhen(path)) {
+                failures++
+                throw IOException("cannot delete $path")
+            }
+            super.delete(path, mustExist)
+        }
+    }
+
     private inner class Harness(
         val api: FakeMangaDexApi,
         val db: BacalahDb,
-        val fileSystem: FakeFileSystem,
+        val fileSystem: FileSystem,
         val store: PageStore,
         val repository: DownloadRepository,
     ) {
@@ -108,8 +143,8 @@ class DownloadTest {
         api: FakeMangaDexApi = FakeMangaDexApi(),
         fetcher: ImageFetcher = FakeImageFetcher(),
         db: BacalahDb = testDb(),
+        fileSystem: FileSystem = FakeFileSystem(),
     ): Harness {
-        val fileSystem = FakeFileSystem()
         val store = PageStore(fileSystem, root, maxBytes = Long.MAX_VALUE)
         val downloader = ImageDownloader(fetcher, store, scope = backgroundScope)
         val repository = DownloadRepository(
@@ -414,6 +449,85 @@ class DownloadTest {
         assertNull(h.store.file(PageKey.downloaded(c1, "a1.png")))
     }
 
+    @Test fun cancel_deletes_the_row_even_when_a_page_cannot_be_deleted() = runTest {
+        val fetcher = FakeImageFetcher()
+        val delegate = FakeFileSystem()
+        val fileSystem = UndeletableFileSystem(delegate) { it.toString().contains("/downloaded/c1/") }
+        val h = harness(fetcher = fetcher, fileSystem = fileSystem)
+        h.api.atHomeServerResults += atHome("abc123", full = listOf("p1.png", "p2.png"))
+        h.repository.enqueue(mangaId, listOf(c1))
+        runCurrent()
+        assertEquals("COMPLETED", assertNotNull(h.row(c1)).state)
+
+        // A page held open by another program (a locked file on Windows) refuses the delete.
+        val failure = runCatching { h.repository.cancel(c1) }.exceptionOrNull()
+
+        assertTrue(failure is IOException, "cancel did not report the page it could not delete: $failure")
+        assertTrue(fileSystem.failures > 0)
+        assertNull(h.row(c1), "the row survived a cancel that could not delete a page")
+        assertFalse(h.repository.isDownloaded(c1))
+        assertTrue(h.repository.downloads().first().isEmpty())
+        // The pages are still there, which is why the next cancel can retry them.
+        assertNotNull(h.store.file(PageKey.downloaded(c1, "p1.png")))
+    }
+
+    @Test fun a_failed_page_marks_the_first_chapter_failed_and_the_worker_moves_on() = runTest {
+        val fetcher = GatedFetcher()
+        val h = harness(fetcher = fetcher)
+        h.api.atHomeServerResults += atHome("hash-1", full = listOf("a1.png", "a2.png"))
+        h.api.atHomeServerResults += atHome("hash-2", full = listOf("b1.png", "b2.png"))
+        fetcher.failuresByUrl[fullUrl("hash-1", "a1.png")] = MangaDexException.Network(null)
+        fetcher.allow(9)
+
+        h.repository.enqueue(mangaId, listOf(c1, c2))
+        runCurrent()
+
+        assertEquals("FAILED", assertNotNull(h.row(c1)).state)
+        assertNull(h.row(c1)?.pageFiles)
+        assertEquals("COMPLETED", assertNotNull(h.row(c2)).state, "the failed chapter held up the next one")
+        assertEquals(listOf("b1.png", "b2.png"), h.pageFiles(c2))
+        assertEquals(listOf(c1, c2), h.api.atHomeServerCalls, "the worker did not move on to the second chapter")
+        assertTrue(h.store.file(PageKey.downloaded(c2, "b1.png")) != null)
+        assertFalse(h.repository.isDownloaded(c1))
+        assertTrue(h.repository.isDownloaded(c2))
+    }
+
+    @Test fun an_escaping_failure_parks_the_running_row_as_paused_and_the_worker_recovers() = runTest {
+        val fetcher = FakeImageFetcher()
+        val h = harness(fetcher = fetcher)
+        h.api.atHomeServerResults += atHome("abc123", full = listOf("p1.png", "p2.png", "p3.png"))
+        h.api.atHomeServerResults += atHome("abc123", full = listOf("p1.png", "p2.png", "p3.png"))
+
+        // The worker takes the chapter, stores the first window, and then a failure it does not catch escapes
+        // the loop body while the row is DOWNLOADING. The clock is the injection point: the enqueue reads it
+        // once, startDownload reads it next, and the first window's progress write reads it third, so failing
+        // that third read leaves the row running with the worker's pass already dead. A database or file
+        // failure at the same point behaves the same.
+        val enqueueRead = nowCalls + 1
+        nowFailsOnCall = enqueueRead + 2
+        h.repository.enqueue(mangaId, listOf(c1))
+        runCurrent()
+
+        val parked = assertNotNull(h.row(c1))
+        assertEquals("PAUSED", parked.state, "an escaping failure left the row DOWNLOADING with no worker behind it")
+        assertEquals(0L, parked.pagesDone)
+        assertEquals(3L, parked.pagesTotal)
+        assertNull(parked.pageFiles)
+        assertFalse(h.repository.isDownloaded(c1))
+        // The first window was stored before the failure, so the resume below must not fetch it again.
+        assertEquals(3, fetcher.calls.size)
+
+        // The worker is still alive: no restart, no new instance, only a resume.
+        h.repository.resume(c1)
+        runCurrent()
+
+        val completed = assertNotNull(h.row(c1))
+        assertEquals("COMPLETED", completed.state)
+        assertEquals(listOf("p1.png", "p2.png", "p3.png"), h.pageFiles(c1))
+        assertEquals(3, fetcher.calls.size, "a page stored before the failure was fetched again")
+        assertTrue(h.repository.isDownloaded(c1))
+    }
+
     @Test fun cancel_deletes_a_completed_download() = runTest {
         val fetcher = FakeImageFetcher()
         val h = harness(fetcher = fetcher)
@@ -545,6 +659,24 @@ class DownloadTest {
         assertEquals(listOf(Download(c1, mangaId, DownloadState.COMPLETED, 1, 3)), h.repository.downloads().first())
     }
 
+    @Test fun record_download_progress_keeps_the_stored_page_files() = runTest {
+        // The statement the worker issues each window, on a row it would still write to (DOWNLOADING) that
+        // carries page file names: it must leave them alone, name only pagesDone and updatedAt.
+        val h = harness()
+        val stored = """["p1.png","p2.png","p3.png"]"""
+        h.insertRow(c1, "DOWNLOADING", pagesTotal = 3, pagesDone = 0, pageFiles = stored)
+
+        time = 2_000L
+        h.db.downloadQueries.recordDownloadProgress(pagesDone = 2L, updatedAt = time, chapterId = "c1")
+
+        val row = assertNotNull(h.row(c1))
+        assertEquals(stored, row.pageFiles, "the worker's progress write destroyed the page file names")
+        assertEquals("DOWNLOADING", row.state)
+        assertEquals(2L, row.pagesDone)
+        assertEquals(3L, row.pagesTotal)
+        assertEquals(2_000L, row.updatedAt)
+    }
+
     @Test fun enqueue_does_not_reset_a_completed_chapter() = runTest {
         val fetcher = FakeImageFetcher()
         val h = harness(fetcher = fetcher)
@@ -591,6 +723,52 @@ class DownloadTest {
         assertEquals(1, h.api.atHomeServerCalls.size)
         assertEquals(6, fetcher.calls.size)
         assertEquals(listOf(Download(c1, mangaId, DownloadState.PAUSED, 3, 9)), h.repository.downloads().first())
+    }
+
+    @Test fun pause_leaves_a_completed_chapter_completed() = runTest {
+        val fetcher = FakeImageFetcher()
+        val h = harness(fetcher = fetcher)
+        h.api.atHomeServerResults += atHome("abc123", full = listOf("p1.png", "p2.png"))
+        h.repository.enqueue(mangaId, listOf(c1))
+        runCurrent()
+        val completed = assertNotNull(h.row(c1))
+        assertEquals("COMPLETED", completed.state)
+
+        h.repository.pause(c1)
+        runCurrent()
+
+        val row = assertNotNull(h.row(c1))
+        assertEquals("COMPLETED", row.state, "pausing a finished download made it stop opening offline")
+        assertEquals(completed.pageFiles, row.pageFiles)
+        assertEquals(completed.pagesDone, row.pagesDone)
+        assertEquals(completed.updatedAt, row.updatedAt)
+        assertEquals(listOf("p1.png", "p2.png"), h.pageFiles(c1))
+        assertTrue(h.repository.isDownloaded(c1))
+        assertEquals(listOf(Download(c1, mangaId, DownloadState.COMPLETED, 2, 2)), h.repository.downloads().first())
+    }
+
+    @Test fun resume_leaves_a_completed_chapter_completed() = runTest {
+        val fetcher = FakeImageFetcher()
+        val h = harness(fetcher = fetcher)
+        h.api.atHomeServerResults += atHome("abc123", full = listOf("p1.png", "p2.png"))
+        h.repository.enqueue(mangaId, listOf(c1))
+        runCurrent()
+        val completed = assertNotNull(h.row(c1))
+        assertEquals("COMPLETED", completed.state)
+        assertEquals(2, fetcher.calls.size)
+        assertEquals(1, h.api.atHomeServerCalls.size)
+
+        h.repository.resume(c1)
+        runCurrent()
+
+        val row = assertNotNull(h.row(c1))
+        assertEquals("COMPLETED", row.state, "resuming a finished download queued it again")
+        assertEquals(completed.pageFiles, row.pageFiles)
+        assertEquals(completed.pagesDone, row.pagesDone)
+        assertEquals(completed.updatedAt, row.updatedAt)
+        assertEquals(1, h.api.atHomeServerCalls.size, "resuming a finished download asked the API again")
+        assertEquals(2, fetcher.calls.size, "resuming a finished download fetched a page again")
+        assertTrue(h.repository.isDownloaded(c1))
     }
 
     @Test fun enqueue_queues_only_the_chapters_without_a_row() = runTest {
@@ -667,7 +845,7 @@ class DownloadTest {
         assertEquals(2, h.api.atHomeServerCalls.size)
     }
 
-    @Test fun downloads_emit_again_after_a_write() = runTest {
+    @Test fun downloads_emit_again_after_a_write() = runTest(timeout = 10.seconds) {
         val fetcher = GatedFetcher()
         val h = harness(fetcher = fetcher)
         h.api.atHomeServerResults += atHome("abc123", full = listOf("p1.png", "p2.png"))
@@ -679,6 +857,9 @@ class DownloadTest {
         fetcher.allow(9)
 
         val seen = mutableListOf<List<DownloadState>>()
+        // runTest's own timeout bounds this wait in real time: a downloads() that stopped re-emitting fails
+        // the test in ten seconds instead of hanging the suite. A virtual-clock withTimeout would fire before
+        // the query that Dispatchers.Default runs off the test dispatcher has delivered its row.
         while (true) {
             val emission = emissions.receive()
             seen += emission.map { it.state }

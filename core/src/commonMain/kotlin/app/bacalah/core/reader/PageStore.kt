@@ -14,9 +14,18 @@ private const val SCRATCH_SUFFIX = ".part"
 /** Identifies one stored page; [value] is its path relative to the store's root. */
 inline value class PageKey(val value: String) {
     companion object {
+        /** A page of a chapter that is being read online; lives under `online/`, in the trim-managed cache. */
         fun online(chapterId: ChapterId, fileName: String): PageKey = PageKey("online/${chapterId.value}/$fileName")
 
+        /** One page of a stored download; lives under `downloaded/`, which trims of the online cache never touch. */
         fun downloaded(chapterId: ChapterId, fileName: String): PageKey = PageKey("downloaded/${chapterId.value}/$fileName")
+
+        /**
+         * The directory holding every stored page of [chapterId], as a key for [PageStore.removeAll]: deleting it
+         * drops the whole chapter, which is what a cancelled download needs because its page file names were
+         * never written to the row.
+         */
+        fun downloadedChapter(chapterId: ChapterId): PageKey = PageKey("downloaded/${chapterId.value}")
     }
 }
 
