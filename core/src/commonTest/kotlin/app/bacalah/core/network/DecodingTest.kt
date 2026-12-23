@@ -147,10 +147,12 @@ class DecodingTest {
         assertEquals(ContentRating.EROTICA, rating(MANGA_JSON.replace(line, "\"contentRating\": \"erotica\",")))
     }
 
-    @Test fun adult_policy_includes_unknown_ratings_and_default_policy_does_not() {
-        assertTrue(ContentPolicy.DEFAULT.withAdultContent(true).ratings.contains(ContentRating.UNKNOWN))
+    @Test fun adult_policy_has_the_four_ratings_mangadex_accepts_and_never_unknown() {
+        val adult = listOf(ContentRating.SAFE, ContentRating.SUGGESTIVE, ContentRating.EROTICA, ContentRating.PORNOGRAPHIC)
+        assertEquals(adult, ContentPolicy.DEFAULT.withAdultContent(true).ratings)
+        assertFalse(ContentPolicy.DEFAULT.withAdultContent(true).ratings.contains(ContentRating.UNKNOWN))
+        assertEquals(ContentPolicy.DEFAULT.ratings, ContentPolicy.DEFAULT.withAdultContent(false).ratings)
         assertFalse(ContentPolicy.DEFAULT.ratings.contains(ContentRating.UNKNOWN))
-        assertFalse(ContentPolicy.DEFAULT.withAdultContent(false).ratings.contains(ContentRating.UNKNOWN))
     }
 
     private companion object {
