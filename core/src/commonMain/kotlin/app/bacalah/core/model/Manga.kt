@@ -37,6 +37,16 @@ data class Manga(
         get() = coverFileName?.let { "https://uploads.mangadex.org/covers/${id.value}/$it.256.jpg" }
 }
 
+data class MangaPage(val items: List<Manga>, val offset: Int, val total: Int) {
+    val hasMore: Boolean
+        get() = offset + items.size < total
+}
+
+data class ChapterPage(val items: List<Chapter>, val offset: Int, val total: Int) {
+    val hasMore: Boolean
+        get() = offset + items.size < total
+}
+
 /** [votes] is the sum of the rating distribution; it is null when MangaDex did not send a distribution. */
 data class MangaStatistics(val mangaId: MangaId, val rating: Double?, val votes: Int?, val follows: Long)
 
