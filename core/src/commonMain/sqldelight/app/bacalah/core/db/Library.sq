@@ -38,6 +38,17 @@ ORDER BY libraryEntry.updatedAt DESC;
 selectLibraryEntry:
 SELECT * FROM libraryEntry WHERE mangaId = ?;
 
+/**
+ * Every stored library entry, for the backup export. Unlike [selectLibraryEntries] it does not join `manga`, and it is
+ * ordered by id so the file is stable between exports.
+ */
+selectAllLibraryEntries:
+SELECT * FROM libraryEntry ORDER BY mangaId;
+
+/** The number of library entries, for telling a fresh install from a device that already has data. */
+countLibraryEntries:
+SELECT COUNT(*) FROM libraryEntry;
+
 upsertLibraryEntry:
 INSERT OR REPLACE INTO libraryEntry(mangaId, status, updatedAt)
 VALUES (?, ?, ?);

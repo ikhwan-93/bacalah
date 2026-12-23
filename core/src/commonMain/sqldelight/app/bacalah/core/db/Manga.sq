@@ -21,6 +21,10 @@ UPDATE manga SET title = ?, coverFileName = ?, contentRating = ? WHERE id = ?;
 selectMangaById:
 SELECT * FROM manga WHERE id = ?;
 
+/** Every stored manga row, for the backup export. Ordered by id so the file is stable between exports. */
+selectAllManga:
+SELECT * FROM manga ORDER BY id;
+
 deleteManga:
 DELETE FROM manga WHERE id = ?;
 

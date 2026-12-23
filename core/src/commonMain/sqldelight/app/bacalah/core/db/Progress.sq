@@ -21,3 +21,7 @@ SELECT * FROM readingProgress WHERE mangaId = ? ORDER BY updatedAt DESC LIMIT 1;
 
 deleteProgress:
 DELETE FROM readingProgress WHERE chapterId = ?;
+
+/** Every stored progress row, for the backup export. Ordered by chapter id so the file is stable between exports. */
+selectAllProgress:
+SELECT * FROM readingProgress ORDER BY chapterId;

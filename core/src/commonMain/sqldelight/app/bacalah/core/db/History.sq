@@ -26,3 +26,7 @@ LIMIT ?;
 
 deleteHistory:
 DELETE FROM history WHERE mangaId = ?;
+
+/** The number of history rows, for telling a fresh install from a device that already has data. */
+countHistory:
+SELECT COUNT(*) FROM history;
