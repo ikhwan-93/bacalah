@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Every request to `api.mangadex.org` sends `User-Agent: Bacalah/0.1.0 (<platform>)`, for example `Bacalah/0.1.0 (Android)`.
-- All calls to `api.mangadex.org` go through one queue: at most 30 requests a minute, with a burst of 4.
+- All calls to `api.mangadex.org` go through one queue: at most 30 requests a minute, with a burst of 4. There is exactly one queue: the `RequestScheduler` that `KtorMangaDexApi` is constructed with wraps every HTTP request. Repositories, the reader and downloads never take a `RequestScheduler` and never wrap API calls in `RequestScheduler.run`; a second scheduler would spend two permits per request and stack retries.
 - Page images and covers do not use the API queue. They are downloaded by a separate downloader, 3 at a time.
 - Never show or store a number that MangaDex does not provide (no chapter view counts).
 - Adult content is hidden by default: content rating `safe` and `suggestive` only.
@@ -25,6 +25,11 @@
 - JSON decoding uses `ignoreUnknownKeys = true`; MangaDex responses contain fields this app does not model.
 - Use `android {}` for the Android target in `core/build.gradle.kts`. `androidLibrary {}` is deprecated in this Kotlin version.
 - Commands run in PowerShell from the repository root, `C:\Users\Ikhwan\Downloads\Projects\manga`. Gradle is run as `.\gradlew.bat`.
+- Test functions live inside a `class` that ends in `Test`. JUnit 5 does not discover a top-level test function, and the build then fails with "did not discover any tests".
+- Value classes are written `inline value class Name(val value: String)`. `@JvmInline` fails on iOS and a plain `value class` fails on the JVM and Android in this Kotlin version.
+- Database tests use the in-memory JDBC driver, which exists only on the JVM, so any test that touches `BacalahDb` lives in `core/src/jvmTest/`. `fun testDb(): BacalahDb` is defined in `core/src/jvmTest/kotlin/app/bacalah/core/TestDb.kt`. Test helpers that need no JDBC (`FakeMangaDexApi`, `FakeImageFetcher`, `testSettings`) stay in `core/src/commonTest/kotlin/app/bacalah/core/Fakes.kt`.
+- Every query parameter that takes several values is sent once per value. That includes `includes[]`: MangaDex answers a comma-joined `includes[]=cover_art,author,artist` with relationships that have no attributes at all.
+- The batch statistics endpoint is `/statistics/manga` with the parameter `manga[]`. `ids[]` there is rejected with a 400 error. Batch statistics carry no vote distribution, so `MangaStatistics.votes` is nullable.
 - Do not design or build any screen. Before any screen work starts, prompt the owner to switch AI provider.
 
 ## Review Focus
@@ -241,14 +246,14 @@ Expected: push succeeds. The owner confirms that both jobs in the Actions tab ar
 
 **Interfaces:**
 - Produces, package `app.bacalah.core.model`:
-  - `@JvmInline value class MangaId(val value: String)`, `ChapterId`, `GroupId`
+  - `inline value class MangaId(val value: String)`, `ChapterId`, `GroupId`
   - `enum class PublicationStatus { ONGOING, HIATUS, COMPLETED, CANCELLED, UNKNOWN }` with `val wire: String` (lowercase name)
   - `enum class ContentRating { SAFE, SUGGESTIVE, EROTICA, PORNOGRAPHIC }` with `val wire: String`
   - `enum class ReadingDirection { RIGHT_TO_LEFT, LEFT_TO_RIGHT, VERTICAL }`
   - `enum class ReadingStatus { READING, COMPLETED, ON_HOLD, PLAN_TO_READ, DROPPED }`
   - `data class Tag(val id: String, val name: String, val group: String)`
   - `data class Manga(id: MangaId, title: String, altTitles: List<String>, description: String?, coverFileName: String?, authors: List<String>, artists: List<String>, tags: List<Tag>, status: PublicationStatus, year: Int?, contentRating: ContentRating, originalLanguage: String, availableLanguages: List<String>, lastVolume: String?, lastChapter: String?, updatedAt: Instant)` with `val coverUrl: String?` equal to `https://uploads.mangadex.org/covers/{mangaId}/{fileName}.256.jpg`
-  - `data class MangaStatistics(val mangaId: MangaId, val rating: Double?, val votes: Int, val follows: Long)`
+  - `data class MangaStatistics(val mangaId: MangaId, val rating: Double?, val votes: Int?, val follows: Long)`. `votes` is the sum of the distribution when the response has one, and null when it does not.
   - `data class ScanlationGroup(val id: GroupId, val name: String)`
   - `data class Chapter(id: ChapterId, mangaId: MangaId, volume: String?, number: String?, title: String?, language: String, pages: Int, publishAt: Instant, externalUrl: String?, unavailable: Boolean, groups: List<ScanlationGroup>)` with `val readable: Boolean` = no external URL and not unavailable
   - `data class ChapterRow(val volume: String?, val number: String?, val title: String?, val chapters: List<Chapter>)`
@@ -288,12 +293,12 @@ Tests use short JSON written by hand, shaped like real responses.
 }
 ```
 
-Each test ends by decoding one live response too, to prove the real shape still fits. Save each file first and load it through `javaClass.classLoader.getResourceAsStream("mangadex/<name>.json")`:
+Each test ends by decoding one live response too, to prove the real shape still fits. Save each file first in `core/src/commonTest/resources/mangadex/`, and read and assert on it from a second test class in `core/src/jvmTest/` (for example `LiveFixtureDecodingTest`), because reading a resource with `javaClass.classLoader.getResourceAsStream("mangadex/<name>.json")` works only on the JVM and `commonTest` is compiled for iOS as well:
 
 ```powershell
 $ua = "Bacalah/0.1 (Windows; personal project)"; $r = "core/src/commonTest/resources/mangadex"; New-Item -ItemType Directory -Force $r | Out-Null
 $m = "dc07afaa-643a-4bf4-a9d0-b21ecc101736"
-curl.exe -g -s -A $ua -o "$r/manga.json" "https://api.mangadex.org/manga/$m?includes[]=cover_art,author,artist"
+curl.exe -g -s -A $ua -o "$r/manga.json" "https://api.mangadex.org/manga/$m`?includes[]=cover_art&includes[]=author&includes[]=artist"
 curl.exe -g -s -A $ua -o "$r/feed.json" "https://api.mangadex.org/manga/$m/feed?limit=500&translatedLanguage[]=en&includes[]=scanlation_group&order[volume]=asc&order[chapter]=asc"
 curl.exe -g -s -A $ua -o "$r/statistics.json" "https://api.mangadex.org/statistics/manga/$m"
 ```
@@ -371,7 +376,8 @@ git commit -m "feat: models and MangaDex decoding"
     - `suspend fun latestUpdates(policy: ContentPolicy, offset: Int, limit: Int): MangaPage`
     - `suspend fun search(filters: MangaSearchFilters, policy: ContentPolicy, offset: Int, limit: Int): MangaPage`
     - `suspend fun manga(ids: List<MangaId>, language: String): List<Manga>`
-    - `suspend fun statistics(ids: List<MangaId>): Map<MangaId, MangaStatistics>`
+    - `suspend fun statistics(ids: List<MangaId>): Map<MangaId, MangaStatistics>` (batch, 100 ids per request, `votes` null)
+    - `suspend fun statistics(mangaId: MangaId): MangaStatistics` (single manga, includes `votes`)
     - `suspend fun chapters(mangaId: MangaId, policy: ContentPolicy, offset: Int, limit: Int): ChapterPage`
     - `suspend fun chapter(chapterId: ChapterId): Chapter?` (`NotFound` becomes null)
     - `suspend fun atHomeServer(chapterId: ChapterId): AtHomeServer`
@@ -385,7 +391,7 @@ git commit -m "feat: models and MangaDex decoding"
 MangaDex rejects two shortcut forms, so the tests pin the correct ones.
 
 ```kotlin
-@Test fun array_parameters_are_repeated_not_comma_joined()   // query contains "contentRating[]=safe&contentRating[]=suggestive" and "availableTranslatedLanguage[]=en"; contains "status[]=ongoing"
+@Test fun array_parameters_are_repeated_not_comma_joined()   // query contains "contentRating[]=safe&contentRating[]=suggestive", "availableTranslatedLanguage[]=en", "includes[]=cover_art&includes[]=author" and "includes[]=artist"; contains "status[]=ongoing"
 @Test fun every_request_sends_user_agent_and_json_accept()
 @Test fun popular_is_ordered_by_followed_count_desc()
 @Test fun latest_updates_is_ordered_by_latest_uploaded_chapter_desc()
@@ -404,9 +410,9 @@ MangaDex rejects two shortcut forms, so the tests pin the correct ones.
 
 - [ ] **Step 3: Implement**
 
-Query rules for `/manga` requests: `contentRating[]` once per rating, `availableTranslatedLanguage[]` once per language, `hasAvailableChapters=true`, `includes[]=cover_art,author,artist`, `limit`, `offset`. Popular adds `order[followedCount]=desc` and `status[]=ongoing`. Latest adds `order[latestUploadedChapter]=desc`. Search adds `title` only when not blank, plus `status[]`, `includedTags[]`, `excludedTags[]`, `year`, `publicationDemographic[]`.
+Query rules for `/manga` requests: `contentRating[]` once per rating, `availableTranslatedLanguage[]` once per language, `hasAvailableChapters=true`, `includes[]` once per each of `cover_art`, `author`, `artist`, `limit`, `offset`. Popular adds `order[followedCount]=desc` and `status[]=ongoing`. Latest adds `order[latestUploadedChapter]=desc`. Search adds `title` only when not blank, plus `status[]`, `includedTags[]`, `excludedTags[]`, `year`, `publicationDemographic[]`.
 
-Other paths: `/manga/{id}/feed` with `translatedLanguage[]`, `includes[]=scanlation_group`, `order[volume]=asc`, `order[chapter]=asc`, `contentRating[]`, `limit`, `offset`; `/chapter/{chapterId}` with `includes[]=scanlation_group`; `/statistics/manga` with `ids[]`; `/at-home/server/{chapterId}`; `/manga/tag`.
+Other paths: `/manga/{id}/feed` with `translatedLanguage[]`, `includes[]=scanlation_group`, `order[volume]=asc`, `order[chapter]=asc`, `contentRating[]`, `limit`, `offset`; `/chapter/{chapterId}` with `includes[]=scanlation_group`; `/statistics/manga` with `manga[]`; `/statistics/manga/{mangaId}`; `/at-home/server/{chapterId}`; `/manga/tag`.
 
 Every call goes through `scheduler.run(key = requestUrl) { ... }`, so identical requests that are in flight are shared.
 
@@ -424,7 +430,7 @@ Every call goes through `scheduler.run(key = requestUrl) { ... }`, so identical 
 - Create: `core/src/commonMain/sqldelight/app/bacalah/core/db/Bacalah.sq`
 - Create: `core/src/commonMain/kotlin/app/bacalah/core/db/BacalahDb.kt`
 - Create: `core/src/jvmMain/kotlin/app/bacalah/core/db/Driver.jvm.kt`, `core/src/androidMain/kotlin/app/bacalah/core/db/Driver.android.kt`, `core/src/iosMain/kotlin/app/bacalah/core/db/Driver.ios.kt`
-- Create: `core/src/commonTest/kotlin/app/bacalah/core/db/BacalahDbTest.kt`
+- Create: `core/src/jvmTest/kotlin/app/bacalah/core/db/BacalahDbTest.kt`
 
 **Interfaces:**
 - Produces `class BacalahDb(val driver: SqlDriver)` exposing the generated query classes (`mangaQueries`, `libraryQueries`, `chapterQueries`, `progressQueries`, `historyQueries`, `downloadQueries`) and `fun <T> transaction(block: () -> T): T`.
@@ -545,18 +551,18 @@ download(chapterId TEXT PRIMARY KEY, mangaId TEXT NOT NULL, state TEXT NOT NULL,
 
 **Files:**
 - Create: `core/src/commonMain/kotlin/app/bacalah/core/data/MangaRepository.kt`
-- Create: `core/src/commonTest/kotlin/app/bacalah/core/data/MangaRepositoryTest.kt`, and a test helper `core/src/commonTest/kotlin/app/bacalah/core/Fakes.kt`
+- Create: `core/src/jvmTest/kotlin/app/bacalah/core/data/MangaRepositoryTest.kt` and `core/src/jvmTest/kotlin/app/bacalah/core/TestDb.kt`, and a test helper `core/src/commonTest/kotlin/app/bacalah/core/Fakes.kt`
 
 **Interfaces:**
 - Consumes: `MangaDexApi`, `BacalahDb`, `SettingsRepository`, `ChapterMerger`.
 - Produces:
   - `data class MangaDetails(val manga: Manga, val statistics: MangaStatistics)`
-  - `class MangaRepository(api: MangaDexApi, db: BacalahDb, settings: SettingsRepository, scheduler: RequestScheduler = RequestScheduler())`:
-    - `suspend fun details(id: MangaId): MangaDetails`: refreshed from the API through the scheduler, saved, then returned with statistics.
+  - `class MangaRepository(api: MangaDexApi, db: BacalahDb, settings: SettingsRepository)`:
+    - `suspend fun details(id: MangaId): MangaDetails`: refreshed from the API, saved, then returned with statistics from the single-manga statistics call. Saving never resets a stored reading direction or added time: updating an existing `manga` row keeps its `readingDirection` and `addedAt`; a new row is inserted with `readingDirection = null`. (`upsertManga` uses `INSERT OR REPLACE`, which replaces the whole row, so this needs a plain insert-if-absent plus an update of title, cover and content rating, or a read-then-merge.)
     - `fun chapters(mangaId: MangaId): Flow<List<ChapterRow>>`: emits the stored chapters at once, then fetches every chapter page from the API (500 per request), merges, stores each chapter with its reading-order index, and emits again.
     - `suspend fun searchChapters(mangaId: MangaId, query: String): List<ChapterRow>`
     - `suspend fun chapter(chapterId: ChapterId): Chapter?`: from storage, else from the API by id.
-  - `Fakes.kt`: `class FakeMangaDexApi : MangaDexApi` recording calls, with settable results and exceptions; `fun testDb(): BacalahDb` using the in-memory JDBC driver; `fun testSettings(): SettingsRepository`.
+  - `Fakes.kt` in `commonTest`: `class FakeMangaDexApi : MangaDexApi` recording calls, with settable results and exceptions; `fun testSettings(): SettingsRepository`. `TestDb.kt` in `jvmTest`: `fun testDb(): BacalahDb` using the in-memory JDBC driver.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -566,12 +572,12 @@ download(chapterId TEXT PRIMARY KEY, mangaId TEXT NOT NULL, state TEXT NOT NULL,
 @Test fun chapters_fetches_every_page_of_a_long_feed()          // fake returns total 1200 with limit 500 -> 3 feed calls
 @Test fun chapters_stores_reading_order_index()                   // stored chapterIndex matches row position
 @Test fun search_chapters_filters_stored_rows()                   // FakeMangaDexApi.chaptersCalls does not grow
-@Test fun offline_with_empty_cache_ends_in_network_error()      // fake throws Network; details throws MangaDexException.Network after the scheduler's retries
+@Test fun offline_with_empty_cache_ends_in_network_error()      // fake throws Network; details throws MangaDexException.Network unchanged to the caller
 ```
 
 - [ ] **Step 2: Run** the tests. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** Every API call is wrapped in `scheduler.run(key = requestPath)`, so `offline_with_empty_cache_ends_in_network_error` observes the retries before the error arrives.
+- [ ] **Step 3: Implement.** Every API call is a plain call to `MangaDexApi`; the queue and its retries live inside `KtorMangaDexApi`, so `offline_with_empty_cache_ends_in_network_error` checks that the API's typed network error reaches the caller unchanged.
 
 - [ ] **Step 4: Run** the tests. Expected: all pass.
 
@@ -589,8 +595,8 @@ download(chapterId TEXT PRIMARY KEY, mangaId TEXT NOT NULL, state TEXT NOT NULL,
 - Produces:
   - `class TtlCache<K, V>(ttlMillis: Long = 15_000)` with `suspend fun getOrLoad(key: K, load: suspend () -> V): V`. It does not cache a failed load. It reads the clock through `suspend fun now(): Long`, which tests override through a constructor parameter `clock: suspend () -> Long`.
   - `data class SearchFilters(val status: List<PublicationStatus> = emptyList(), val genres: List<String> = emptyList(), val excludedGenres: List<String> = emptyList(), val year: Int? = null, val demographics: List<String> = emptyList())`
-  - `class HomeRepository(api: MangaDexApi, scheduler: RequestScheduler, settings: SettingsRepository)` with `suspend fun popular(offset: Int = 0): MangaPage` and `suspend fun latestUpdates(offset: Int = 0): MangaPage`
-  - `class SearchRepository(api: MangaDexApi, scheduler: RequestScheduler, settings: SettingsRepository)` with `suspend fun search(query: String, filters: SearchFilters, offset: Int = 0): MangaPage` and `suspend fun tags(): List<Tag>` (cached for one hour)
+  - `class HomeRepository(api: MangaDexApi, settings: SettingsRepository)` with `suspend fun popular(offset: Int = 0): MangaPage` and `suspend fun latestUpdates(offset: Int = 0): MangaPage`
+  - `class SearchRepository(api: MangaDexApi, settings: SettingsRepository)` with `suspend fun search(query: String, filters: SearchFilters, offset: Int = 0): MangaPage` and `suspend fun tags(): List<Tag>` (cached for one hour)
 
 - [ ] **Step 1: Write the failing tests** in `runTest`
 
@@ -607,7 +613,7 @@ download(chapterId TEXT PRIMARY KEY, mangaId TEXT NOT NULL, state TEXT NOT NULL,
 
 - [ ] **Step 2: Run** the tests. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** `TtlCache` must call `delay` only; it must not read the wall clock, so virtual time works. The default `clock` reads `kotlin.time.TimeSource.Monotonic`.
+- [ ] **Step 3: Implement.** `TtlCache` expires entries with the injected `clock` and uses no `delay`. The default clock returns the real milliseconds elapsed since one `TimeSource.Monotonic.markNow()` captured at construction; tests inject a clock that reads virtual time (`TestScope.currentTime`), so `advanceTimeBy` drives expiry. Neither repository takes a scheduler. A home-page cache key includes the offset and the content policy (ratings and languages), so a settings change is never served a stale page; `popular`, `latestUpdates` and `tags` each have their own cache.
 
 - [ ] **Step 4: Run** the tests. Expected: all pass.
 
@@ -619,12 +625,12 @@ download(chapterId TEXT PRIMARY KEY, mangaId TEXT NOT NULL, state TEXT NOT NULL,
 
 **Files:**
 - Create: `core/src/commonMain/kotlin/app/bacalah/core/data/LibraryRepository.kt`, `data/ProgressRepository.kt`, `data/HistoryRepository.kt`
-- Create: `core/src/commonTest/kotlin/app/bacalah/core/data/LibraryTest.kt`
+- Create: `core/src/jvmTest/kotlin/app/bacalah/core/data/LibraryTest.kt`
 
 **Interfaces:**
 - Produces:
   - `data class LibraryEntry(val manga: Manga, val status: ReadingStatus, val updatedAt: Instant, val lastReadChapterId: ChapterId?)`
-  - `class LibraryRepository(db: BacalahDb)` with `fun entries(): Flow<List<LibraryEntry>>`, `fun contains(mangaId: MangaId): Flow<Boolean>`, `suspend fun add(manga: Manga)`, `suspend fun remove(mangaId: MangaId)`, `suspend fun setStatus(mangaId: MangaId, status: ReadingStatus)`, `suspend fun setChaptersRead(mangaId: MangaId, chapterIds: List<ChapterId>, read: Boolean)`
+  - `class LibraryRepository(db: BacalahDb)` with `fun entries(): Flow<List<LibraryEntry>>`, `fun contains(mangaId: MangaId): Flow<Boolean>`, `suspend fun add(manga: Manga)`, `suspend fun remove(mangaId: MangaId)`, `suspend fun setStatus(mangaId: MangaId, status: ReadingStatus)`, `suspend fun setChaptersRead(mangaId: MangaId, chapterIds: List<ChapterId>, read: Boolean)`. `add` inserts the manga row when absent and refreshes its details when present, without resetting a stored `readingDirection` or `addedAt`.
   - `data class ReadingProgress(val chapterId: ChapterId, val mangaId: MangaId, val page: Int, val completed: Boolean, val updatedAt: Instant)`
   - `class ProgressRepository(db: BacalahDb)` with `fun progress(chapterId: ChapterId): Flow<ReadingProgress?>`, `suspend fun save(progress: ReadingProgress)`, `suspend fun lastRead(mangaId: MangaId): ReadingProgress?`, `suspend fun setChapterRead(chapterId: ChapterId, mangaId: MangaId, read: Boolean)`, and the reading direction remembered for one series: `fun readingDirection(mangaId: MangaId): Flow<ReadingDirection?>` and `suspend fun setReadingDirection(mangaId: MangaId, direction: ReadingDirection)`.
   - `data class ContinueReading(val manga: Manga, val chapterId: ChapterId, val chapterNumber: String?, val page: Int, val updatedAt: Instant)`
@@ -661,7 +667,7 @@ download(chapterId TEXT PRIMARY KEY, mangaId TEXT NOT NULL, state TEXT NOT NULL,
 
 **Interfaces:**
 - Produces:
-  - `@JvmInline value class PageKey(val value: String)`
+  - `inline value class PageKey(val value: String)`
   - `class PageStore(fileSystem: FileSystem, root: Path, maxBytes: Long)`:
     - `suspend fun file(key: PageKey): Path?` (records this access)
     - `suspend fun put(key: PageKey, bytes: ByteArray)`
@@ -695,21 +701,21 @@ download(chapterId TEXT PRIMARY KEY, mangaId TEXT NOT NULL, state TEXT NOT NULL,
 ### Task 12: Image downloader and reader
 
 **Files:**
-- Create: `core/src/commonMain/kotlin/app/bacalah/core/reader/ImageDownloader.kt`, `reader/ReaderRepository.kt`
-- Modify: `core/src/commonTest/kotlin/app/bacalah/core/Fakes.kt` (add `FakeImageFetcher`)
-- Create: `core/src/commonTest/kotlin/app/bacalah/core/reader/ReaderTest.kt`
+- Create: `core/src/commonMain/kotlin/app/bacalah/core/reader/ImageDownloader.kt`, `reader/ReaderRepository.kt`, `core/src/commonMain/kotlin/app/bacalah/core/data/StoredChapterCodec.kt`
+- Modify: `core/src/commonMain/kotlin/app/bacalah/core/data/MangaRepository.kt` (use the shared codec), `core/src/commonTest/kotlin/app/bacalah/core/Fakes.kt` (add `FakeImageFetcher`)
+- Create: `core/src/jvmTest/kotlin/app/bacalah/core/reader/ReaderTest.kt`
 
 **Interfaces:**
 - Produces:
   - `fun interface ImageFetcher { suspend fun fetch(url: String): ByteArray }`. The default implementation downloads with an `HttpClient` without content negotiation.
   - `class ImageDownloader(fetcher: ImageFetcher, store: PageStore, concurrency: Int = 3)` with `suspend fun page(url: String, key: PageKey): Path` (returns the stored file when it exists; otherwise downloads through a `Semaphore(concurrency)` and stores it) and `suspend fun prefetch(url: String, key: PageKey)` launching the same work in a `CoroutineScope` without waiting.
   - `data class LoadedChapter(val chapter: Chapter, val pages: List<PageSource>)` and `data class PageSource(val url: String, val key: PageKey)`; a downloaded page has no URL.
-  - `class ReaderRepository(api: MangaDexApi, scheduler: RequestScheduler, downloader: ImageDownloader, onlineStore: PageStore, downloadStore: PageStore, db: BacalahDb, settings: SettingsRepository, progress: ProgressRepository, history: HistoryRepository)`:
-    - `suspend fun load(mangaId: MangaId, chapterId: ChapterId): LoadedChapter`. When the chapter's download row is completed, it reads the stored page file names and builds pages from the download store with no network call. Otherwise it asks the API for the page server through the scheduler and builds URLs: `{baseUrl}/data/{hash}/{file}` normally and `{baseUrl}/data-saver/{hash}/{file}` with data saver on.
+  - `class ReaderRepository(api: MangaDexApi, downloader: ImageDownloader, onlineStore: PageStore, downloadStore: PageStore, db: BacalahDb, settings: SettingsRepository, progress: ProgressRepository, history: HistoryRepository)`:
+    - `suspend fun load(mangaId: MangaId, chapterId: ChapterId, recordHistory: Boolean = true): LoadedChapter`. When the chapter's download row is completed and every page file is present, it builds pages from the download store with no network call (using the stored chapter row when there is one, otherwise a `Chapter` built from the download row). Otherwise it asks the API for the page server and builds URLs: `{baseUrl}/data/{hash}/{file}` normally and `{baseUrl}/data-saver/{hash}/{file}` with data saver on. On both paths it records history (chapter, page 0) unless `recordHistory` is false — history is a local write, so a downloaded chapter moves the continue-reading shelf exactly like an online one.
     - `suspend fun page(chapter: LoadedChapter, index: Int): Path`
     - `suspend fun recordProgress(chapter: LoadedChapter, index: Int)`: saves progress, marks the chapter completed when `index` is the last page, and records history.
-    - `fun nextChapterId(mangaId: MangaId, chapterId: ChapterId, chapters: List<ChapterRow>): ChapterId?`
-    - `suspend fun prefetchNextChapter(mangaId: MangaId, next: ChapterId)`: loads the page list and prefetches the first 3 pages.
+    - `suspend fun nextChapterId(mangaId: MangaId, chapterId: ChapterId, chapters: List<ChapterRow>): ChapterId?`: the chapter that reading should open next — the chapter `ChapterMerger.pick` chooses for the following row using `settings.preferredGroups.first()`, or null when there is no following row. It is suspending because the preferred group comes from settings.
+    - `suspend fun prefetchNextChapter(mangaId: MangaId, next: ChapterId)`: loads the page list with `recordHistory = false` and prefetches the first 3 pages, so prefetching never moves the continue-reading shelf.
 
 - [ ] **Step 1: Write the failing tests** in `runTest` with `FakeMangaDexApi`, `FakeImageFetcher` (counts calls, can throw) and `PageStore` on `FakeFileSystem`
 
@@ -717,16 +723,18 @@ download(chapterId TEXT PRIMARY KEY, mangaId TEXT NOT NULL, state TEXT NOT NULL,
 @Test fun load_builds_full_quality_urls_from_the_page_server()
 @Test fun data_saver_switches_to_data_saver_urls()
 @Test fun page_downloads_once_and_then_reads_the_stored_file()       // fetcher called 1 time for 2 calls
-@Test fun page_of_a_downloaded_chapter_never_calls_the_network()
+@Test fun page_of_a_downloaded_chapter_never_calls_the_network()     // history recorded at page 0 with default recordHistory; absent with recordHistory = false
 @Test fun page_fails_with_network_error_when_offline_and_not_stored()
 @Test fun page_on_a_full_disk_fails_for_that_page_only()             // a PageStore whose file system throws IOException on write; next page still loads
 @Test fun record_progress_saves_page_and_history_and_completes_last_page()
+@Test fun loading_a_chapter_records_history_but_prefetching_it_does_not()   // load moves the shelf; prefetchNextChapter leaves the history row untouched
 @Test fun prefetch_next_chapter_loads_pages_and_fetches_the_first_three()
+@Test fun next_chapter_id_uses_the_preferred_group_and_is_null_at_the_end()
 ```
 
 - [ ] **Step 2: Run** the tests. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** `load` also records history.
+- [ ] **Step 3: Implement.** `load` records history on both the downloaded and the online path unless `recordHistory` is false; `prefetchNextChapter` loads with `recordHistory = false` so it never touches history. `nextChapterId` reads the preferred groups from `settings` and returns the chapter `ChapterMerger.pick` selects for the row after the one containing `chapterId`. The stored-chapter row mapping and the chapter `groups` JSON are one internal helper shared with `MangaRepository` (add the file the plan allows for it) so the two repositories cannot drift apart.
 
 - [ ] **Step 4: Run** `.\gradlew.bat :core:jvmTest :core:compileAndroidMain --console=plain`. Expected: all pass.
 
@@ -738,19 +746,26 @@ download(chapterId TEXT PRIMARY KEY, mangaId TEXT NOT NULL, state TEXT NOT NULL,
 
 **Files:**
 - Create: `core/src/commonMain/kotlin/app/bacalah/core/download/DownloadRepository.kt`
-- Create: `core/src/commonTest/kotlin/app/bacalah/core/download/DownloadTest.kt`
+- Create: `core/src/jvmTest/kotlin/app/bacalah/core/download/DownloadTest.kt`
+- Modify: `core/src/commonMain/kotlin/app/bacalah/core/reader/PageStore.kt` and `core/src/commonTest/kotlin/app/bacalah/core/reader/PageStoreTest.kt` (a chapter-wide delete for cancelling a partial download)
+- Modify: `core/src/commonMain/sqldelight/app/bacalah/core/db/Download.sq` (progress and completion updates that are plain `UPDATE`s)
 
 **Interfaces:**
-- Consumes: `ReaderRepository.load`, `ImageDownloader.page`, `BacalahDb.downloadQueries`.
+- Consumes: `MangaDexApi.atHomeServer`, `ImageDownloader.page`, `PageStore`, `BacalahDb.downloadQueries`.
 - Produces:
   - `enum class DownloadState { QUEUED, DOWNLOADING, PAUSED, COMPLETED, FAILED }`
   - `data class Download(val chapterId: ChapterId, val mangaId: MangaId, val state: DownloadState, val pagesDone: Int, val pagesTotal: Int)`
-  - `class DownloadRepository(api: MangaDexApi, downloader: ImageDownloader, downloadStore: PageStore, db: BacalahDb, scope: CoroutineScope, scheduler: RequestScheduler = RequestScheduler())`:
+  - `class DownloadRepository(api: MangaDexApi, downloader: ImageDownloader, downloadStore: PageStore, db: BacalahDb, scope: CoroutineScope, now: () -> Long = <real clock>)`:
     - `fun downloads(): Flow<List<Download>>`
     - `suspend fun enqueue(mangaId: MangaId, chapterIds: List<ChapterId>)`
     - `suspend fun pause(chapterId: ChapterId)`, `suspend fun resume(chapterId: ChapterId)`
     - `suspend fun cancel(chapterId: ChapterId)` (deletes stored pages and the row; this is also how a finished download is deleted)
     - `suspend fun isDownloaded(chapterId: ChapterId): Boolean`
+  - `PageStore.removeAll(key: PageKey)`: deletes the file at `key`, and when `key` names a directory deletes every file under it. It goes through the same key guard as the other methods and is what `cancel` uses for a download that never reached `COMPLETED` (its page file names were never written to the row). `PageKey.downloadedChapter(chapterId)` gives `downloaded/{chapterId}` so nothing builds that key by hand.
+  - The state machine belongs to the SQL: `pauseDownload` only moves a row from `QUEUED`, `DOWNLOADING` or `FAILED`, and `resumeDownload` only from `QUEUED`, `PAUSED` or `FAILED`, so neither can touch a `COMPLETED` chapter (pausing a finished download would silently break offline reading of an intact chapter). `startDownload`, `recordDownloadFailed` and `completeDownload` require `DOWNLOADING`. `cancel` deletes the row even when page deletion throws, and the worker's catch sweeps any `DOWNLOADING` row back to `PAUSED` so an escaping error cannot leave a row the queue never picks up. `selectDownloads` orders by `updatedAt ASC, chapterId ASC` (stable for a batch sharing one timestamp). One repository per process; the caller's `scope` should run on `Dispatchers.Default`.
+  - Updates never clear stored `pageFiles`: progress is written with plain `UPDATE`s (`updateDownloadProgress`, `completeDownload`), not `upsertDownload`, whose `INSERT OR REPLACE` would replace the whole row. Progress updates change `state`, `pagesDone` and `updatedAt` only; the page file names are written once, when the last page is stored and the state becomes `COMPLETED`. A test in `DownloadTest` pins that a progress update after completion keeps the file names.
+  - Downloads always fetch full-quality pages (`{baseUrl}/data/{hash}/{file}` from `atHomeServer`), whatever the data-saver setting says: saving data is for reading online, not for the copy kept on the device.
+  - The `downloader` handed to the repository is built over the download store, so downloaded pages land in the download store (`PageKey.downloaded`), not the online cache.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -758,15 +773,16 @@ download(chapterId TEXT PRIMARY KEY, mangaId TEXT NOT NULL, state TEXT NOT NULL,
 @Test fun enqueue_downloads_every_page_and_ends_completed()
 @Test fun downloads_work_one_chapter_at_a_time()
 @Test fun pause_stops_and_resume_continues_from_the_next_page()   // fetcher call count grows after resume, not before
-@Test fun cancel_deletes_stored_pages_and_the_row()
+@Test fun cancel_deletes_stored_pages_and_the_row()               // also for a download paused before its last page
 @Test fun a_failed_page_marks_the_chapter_failed_and_resume_retries_it()
 @Test fun downloads_left_running_by_a_killed_app_show_as_paused_on_start()
-@Test fun downloads_obey_the_api_queue()                           // scheduler used for page-server requests; fake records ≤ 30 requests in a virtual minute
+@Test fun downloads_take_page_urls_from_the_api()                  // the queue lives in KtorMangaDexApi (Tasks 3 and 4); this pins that the worker asks the API for the chapter's page list and downloads the returned URLs
+@Test fun progress_updates_keep_the_stored_page_files()
 ```
 
 - [ ] **Step 2: Run** the tests. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** A single worker loop in `scope` takes the first queued chapter, loads its page list from the API through the scheduler, and fetches pages three at a time through `ImageDownloader`, storing each under a downloaded key and updating the row after every page. When the last page is stored it writes the page file names into the row and marks the chapter completed.
+- [ ] **Step 3: Implement.** One worker loop lives in `scope`. It starts by marking every row left `DOWNLOADING` as `PAUSED` (a killed app cannot be still downloading), and then takes queued chapters one at a time and processes their pages in windows of three, re-reading the row's state between windows so a pause takes effect inside a chapter and a cancel stops the work. Each window writes `state`/`pagesDone` with a plain `UPDATE` that leaves `pageFiles` alone. When the last page is stored it writes the page file names into the row and marks the chapter `COMPLETED`. `resume` sets the row back to `QUEUED` and wakes the worker; `cancel` deletes the chapter's page directory through `PageStore.removeAll` plus the row.
 
 - [ ] **Step 4: Run** the tests. Expected: all pass.
 
@@ -778,17 +794,18 @@ download(chapterId TEXT PRIMARY KEY, mangaId TEXT NOT NULL, state TEXT NOT NULL,
 
 **Files:**
 - Create: `core/src/commonMain/kotlin/app/bacalah/core/backup/Backup.kt`, `backup/BackupManager.kt`
-- Create: `core/src/commonTest/kotlin/app/bacalah/core/backup/BackupTest.kt`
+- Create: `core/src/jvmTest/kotlin/app/bacalah/core/backup/BackupTest.kt`
 
 **Interfaces:**
 - Consumes: `LibraryRepository`, `ProgressRepository`, `HistoryRepository`, `SettingsRepository`, `BacalahDb`.
 - Produces:
-  - `@Serializable data class BackupData(val version: Int = 1, val exportedAt: Instant, val library: List<LibraryRecord>, val progress: List<ProgressRecord>, val history: List<HistoryRecord>, val settings: SettingsRecord?)`. `LibraryRecord(mangaId, status, updatedAt)`, `ProgressRecord(chapterId, mangaId, page, completed, updatedAt)` and `HistoryRecord(mangaId, chapterId, page, updatedAt)` hold plain values; `SettingsRecord(language, showAdultContent, dataSaver, readingDirection, preferredGroups: List<String>)`. All are `@Serializable`.
-  - `object BackupCodec { fun encode(data: BackupData): String; fun decode(text: String): BackupData }`. Decoding a version greater than 1 throws `IllegalArgumentException` with a message naming the version.
+  - `@Serializable data class BackupData(val version: Int = 1, @Serializable(with = InstantSerializer::class) val exportedAt: Instant, val manga: List<MangaRecord>, val library: List<LibraryRecord>, val progress: List<ProgressRecord>, val history: List<HistoryRecord>, val settings: SettingsRecord?)`. `kotlin.time.Instant` has no built-in serializer, so `exportedAt` names `app.bacalah.core.util.InstantSerializer` (`core/src/commonMain/kotlin/app/bacalah/core/util/InstantSerializer.kt`). The records hold plain values with epoch milliseconds, never `Instant`: `MangaRecord(id: String, title: String, coverFileName: String?, contentRating: String, readingDirection: String?, addedAt: Long)`, `LibraryRecord(mangaId: String, status: String, updatedAt: Long)`, `ProgressRecord(chapterId: String, mangaId: String, page: Int, completed: Boolean, updatedAt: Long)` and `HistoryRecord(mangaId: String, chapterId: String, page: Int, updatedAt: Long)`, plus `SettingsRecord(language: String, showAdultContent: Boolean, dataSaver: Boolean, readingDirection: String?, preferredGroups: List<String>)`. All are `@Serializable`.
+  - **The backup carries its manga rows.** `libraryEntry`, `readingProgress` and `history` store only manga ids, and the library and continue-reading queries `JOIN manga`, so a restore without the `manga` rows would insert records that nothing can display. `export()` therefore includes every row of `manga` (they are the summaries the app already stores: title, cover file name, content rating, reading direction, added time), and `import` inserts a manga row when it is missing. An existing manga row is left exactly as it is, because its reading direction and added time belong to this device. A test restores into an empty database and then reads the restored manga through `LibraryRepository.entries()` and `HistoryRepository.continueReading()`, which only works when the manga rows came across.
+  - `object BackupCodec { fun encode(data: BackupData): String; fun decode(text: String): BackupData }`. It owns its own `Json` — do NOT reuse `MangaDexJson`, whose `coerceInputValues` and `explicitNulls` suit the API rather than a file someone may keep: `ignoreUnknownKeys = true`, `prettyPrint = true`, `encodeDefaults = true`. Decoding a version greater than 1 throws `IllegalArgumentException` with a message naming the version.
   - `data class ImportReport(val addedLibraryEntries: Int, val updatedRecords: Int, val settingsApplied: Boolean)`
-  - `class BackupManager(db: BacalahDb, library: LibraryRepository, progress: ProgressRepository, history: HistoryRepository, settings: SettingsRepository)` with `suspend fun export(): String`, `suspend fun isFreshInstall(): Boolean` (no library entries and no history), and `suspend fun import(text: String): ImportReport`.
+  - `class BackupManager(db: BacalahDb, settings: SettingsRepository)` with `suspend fun export(): String`, `suspend fun isFreshInstall(): Boolean` (no library entries and no history), and `suspend fun import(text: String): ImportReport`. It reads and writes the backup's rows through `db` directly (`libraryQueries`, `progressQueries`, `historyQueries`) because the merge needs every stored `updatedAt`, which the repository flows do not expose (progress has no list-all, history's flow is limited). Settings go through `SettingsRepository`.
 
-Import rules: nothing local is deleted. Records only in the backup are added. When both sides have a record, the newer `updatedAt` wins for library status, progress and history. Settings are applied only when `isFreshInstall()` is true.
+Import rules: nothing local is deleted. Records only in the backup are added. When both sides have a record, the newer `updatedAt` wins for library status, progress and history; a tie keeps the local record. A `manga` row missing locally is inserted; an existing `manga` row is never modified. A backup is applied in ONE transaction, so a failure part-way leaves the database as it was. Settings are applied only when `isFreshInstall()` is true, and only when the backup actually carries settings; unreadable text or a bad version throws out of `import` before anything is written (`IllegalArgumentException` for a bad version, `SerializationException` for malformed text).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -801,11 +818,14 @@ Import rules: nothing local is deleted. Records only in the backup are added. Wh
 @Test fun settings_are_not_applied_when_the_device_already_has_data()   // adult content stays off
 @Test fun nothing_local_is_deleted_by_an_import()
 @Test fun a_newer_backup_version_is_rejected()
+@Test fun malformed_text_is_rejected_and_changes_nothing()                // SerializationException; the database still holds the old rows
+@Test fun a_tie_keeps_the_local_record()
+@Test fun restored_library_and_continue_reading_show_their_manga()       // into an empty db: entries() and continueReading() return the restored rows with their manga
 ```
 
 - [ ] **Step 2: Run** the tests. Expected: FAIL.
 
-- [ ] **Step 3: Implement.**
+- [ ] **Step 3: Implement.** `export()` collects every `manga` row, every library entry, progress row and history row from `db` into `BackupData`, together with the five settings, and encodes it. `import(text)` decodes first (so a bad file writes nothing), then merges inside one `db.transaction`: a manga row or a library/progress/history record missing locally is inserted; a library/progress/history record present on both sides is replaced only when the backup's `updatedAt` is strictly newer; an existing `manga` row is never touched. `ImportReport` counts inserted library entries in `addedLibraryEntries` and every replaced record (library, progress, history) in `updatedRecords`. Settings are applied only on a fresh install, and `settingsApplied` reports whether they were.
 
 - [ ] **Step 4: Run** the tests. Expected: all pass.
 
@@ -819,7 +839,7 @@ Import rules: nothing local is deleted. Records only in the backup are added. Wh
 - Create: `core/src/jvmTest/kotlin/app/bacalah/core/LiveSmokeTest.kt`
 - Modify: `README.md`
 
-- [ ] **Step 1: Add `LiveSmokeTest`** in the `jvmTest` source set, guarded by JUnit 5's `@EnabledIfSystemProperty(named = "bacalah.smoke", matches = "true")`. That annotation comes with the JUnit 5 copy that `kotlin-test` brings for the JVM platform. It calls the real API with `platformEngine()`: popular page has items, search for `prison` returns at least one manga, a chapter list has at least one row, a page image from the first chapter downloads to bytes longer than 1000, and the `User-Agent` header is sent.
+- [ ] **Step 1: Add `LiveSmokeTest`** in the `jvmTest` source set, guarded by JUnit 5's `@EnabledIfSystemProperty(named = "bacalah.smoke", matches = "true")` (`org.junit.jupiter.api.condition.EnabledIfSystemProperty`; `core/build.gradle.kts` already sets that system property from the `smoke` Gradle property, so a plain `:core:jvmTest` skips it). It calls the real API with `platformEngine()`: a popular page has items, a search for `prison` returns at least one manga, the test manga's chapter list has at least one row, and a page image from the first chapter of that list downloads through `HttpImageFetcher` to bytes longer than 1000. It does NOT assert the `User-Agent` header: the live API never echoes request headers back, and `KtorMangaDexApiTest.every_request_sends_user_agent_and_json_accept` already pins the header against a mock engine, so a live assertion could only restate that test at network cost. Use the known live manga `dc07afaa-643a-4bf4-a9d0-b21ecc101736`; if its feed is empty or the page host errors, the test fails loudly rather than skipping.
 
 - [ ] **Step 2: Run everything**
 
@@ -836,10 +856,17 @@ Expected: `BUILD SUCCESSFUL` for both, and the smoke test passes against the liv
 
 ```powershell
 git add -A
-git commit -m "chore: live smoke test and README"
 git push
 ```
 
-The owner confirms the iOS compile job is green in the Actions tab.
+Commit with `chore: live smoke test and README`. `git add -A` stages the plan file `docs/superpowers/plans/2026-12-23-bacalah-backend.md`, which is intentional at this last step: the plan tracks the rulings that shaped the code. `.superpowers/` stays uncommitted (its own `.gitignore` keeps it out) and so does `sample.jpeg` (root `.gitignore`).
 
-- [ ] **Step 5: Report to the owner**: what was built, the test count, and the reminder to switch AI provider before any screen design starts.
+Then poll the newest Actions run through the GitHub API, since the repository is public:
+
+```powershell
+curl.exe -s -H "Accept: application/vnd.github+json" -A "Bacalah-dev-check" https://api.github.com/repos/ikhwan-93/bacalah/actions/runs?per_page=1
+```
+
+Read its `status`/`conclusion` and then `jobs_url` for the per-job result. Both jobs (`tests`, `ios-compile`) must be `success`; the iOS job is the only place the iOS target is compiled, because Windows cannot link it. If a job fails, read the failing step's log, fix, and push again before reporting.
+
+- [ ] **Step 5: Report to the owner**: what was built, the test count, the CI result for both jobs, and the reminder to switch AI provider before any screen design starts.
