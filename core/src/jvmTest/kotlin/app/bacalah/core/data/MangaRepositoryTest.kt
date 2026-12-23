@@ -20,9 +20,9 @@ import app.bacalah.core.testDb
 import app.bacalah.core.testSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Instant
@@ -195,7 +195,8 @@ class MangaRepositoryTest {
 
     @Test fun chapters_emits_empty_cache_then_propagates_network_error() = runTest {
         val fake = FakeMangaDexApi()
-        fake.failure = MangaDexException.Network(null)
+        val failure = MangaDexException.Network(null)
+        fake.failure = failure
         val repository = MangaRepository(fake, testDb(), testSettings())
         val emissions = mutableListOf<List<ChapterRow>>()
 
@@ -203,14 +204,15 @@ class MangaRepositoryTest {
             repository.chapters(mangaId).collect { emissions += it }
         }
 
-        assertIs<MangaDexException.Network>(error)
+        assertSame(failure, error)
         assertEquals(listOf(emptyList<ChapterRow>()), emissions)
-        assertEquals(3, fake.chaptersCalls.size)
+        assertEquals(1, fake.chaptersCalls.size)
     }
 
     @Test fun search_chapters_filters_stored_rows() = runTest {
         val db = testDb()
         val fake = FakeMangaDexApi()
+        fake.failure = MangaDexException.Network(null)
         val repository = MangaRepository(fake, db, testSettings())
         assertEquals(emptyList(), repository.searchChapters(mangaId, "12"))
         assertTrue(fake.chaptersCalls.isEmpty())
@@ -267,26 +269,28 @@ class MangaRepositoryTest {
         assertNull(repository.chapter(ChapterId("c-missing")))
         assertEquals(listOf(ChapterId("c-remote"), ChapterId("c-missing")), fake.chapterCalls)
 
-        fake.failure = MangaDexException.Network(null)
+        val failure = MangaDexException.Network(null)
+        fake.failure = failure
         val error = failsWith<MangaDexException.Network> {
             repository.chapter(ChapterId("c-offline"))
         }
-        assertIs<MangaDexException.Network>(error)
+        assertSame(failure, error)
         assertEquals(
-            listOf("c-remote", "c-missing", "c-offline", "c-offline", "c-offline"),
+            listOf("c-remote", "c-missing", "c-offline"),
             fake.chapterCalls.map { it.value },
         )
     }
 
     @Test fun offline_with_empty_cache_ends_in_network_error() = runTest {
         val fake = FakeMangaDexApi()
-        fake.failure = MangaDexException.Network(null)
+        val failure = MangaDexException.Network(null)
+        fake.failure = failure
         val repository = MangaRepository(fake, testDb(), testSettings())
 
         val error = failsWith<MangaDexException.Network> { repository.details(mangaId) }
 
-        assertIs<MangaDexException.Network>(error)
-        assertEquals(3, fake.mangaCalls.size)
+        assertSame(failure, error)
+        assertEquals(1, fake.mangaCalls.size)
         assertTrue(fake.mangaCalls.all { it.ids == listOf(mangaId) })
         assertTrue(fake.statisticsCalls.isEmpty())
     }

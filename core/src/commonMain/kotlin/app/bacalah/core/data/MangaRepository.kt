@@ -4,7 +4,6 @@ import app.bacalah.core.db.BacalahDb
 import app.bacalah.core.model.Chapter
 import app.bacalah.core.model.ChapterId
 import app.bacalah.core.model.ChapterRow
-import app.bacalah.core.model.ContentPolicy
 import app.bacalah.core.model.GroupId
 import app.bacalah.core.model.Manga
 import app.bacalah.core.model.MangaId
@@ -13,7 +12,6 @@ import app.bacalah.core.model.ScanlationGroup
 import app.bacalah.core.network.MangaDexApi
 import app.bacalah.core.network.MangaDexException
 import app.bacalah.core.network.MangaDexJson
-import app.bacalah.core.network.RequestScheduler
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
@@ -28,7 +26,6 @@ class MangaRepository(
     private val api: MangaDexApi,
     private val db: BacalahDb,
     private val settings: SettingsRepository,
-    private val scheduler: RequestScheduler = RequestScheduler(),
 ) {
     /**
      * Refreshes [id] with the reading language, stores its details without touching a stored reading direction
@@ -36,14 +33,10 @@ class MangaRepository(
      */
     suspend fun details(id: MangaId): MangaDetails {
         val language = settings.language.first()
-        val manga = scheduler.run(key = "manga/${id.value}?language=$language") {
-            api.manga(listOf(id), language).firstOrNull()
-                ?: throw MangaDexException.Unexpected("manga not found: ${id.value}", null)
-        }
+        val manga = api.manga(listOf(id), language).firstOrNull()
+            ?: throw MangaDexException.Unexpected("manga not found: ${id.value}", null)
         saveManga(manga)
-        val statistics = scheduler.run(key = "statistics/manga/${id.value}") {
-            api.statistics(id)
-        }
+        val statistics = api.statistics(id)
         return MangaDetails(manga, statistics)
     }
 
@@ -57,9 +50,7 @@ class MangaRepository(
         val fetched = mutableListOf<Chapter>()
         var offset = 0
         while (true) {
-            val page = scheduler.run(key = chaptersKey(mangaId, policy, offset)) {
-                api.chapters(mangaId, policy, offset, CHAPTER_PAGE_SIZE)
-            }
+            val page = api.chapters(mangaId, policy, offset, CHAPTER_PAGE_SIZE)
             fetched += page.items
             offset += page.items.size
             if (page.items.isEmpty() || offset >= page.total) break
@@ -95,7 +86,7 @@ class MangaRepository(
     suspend fun chapter(chapterId: ChapterId): Chapter? {
         val stored = db.chapterQueries.selectChapterById(chapterId.value).executeAsOneOrNull()
         if (stored != null) return stored.toModel()
-        return scheduler.run(key = "chapter/${chapterId.value}") { api.chapter(chapterId) }
+        return api.chapter(chapterId)
     }
 
     private fun storedRows(mangaId: MangaId): List<ChapterRow> =
@@ -146,12 +137,6 @@ class MangaRepository(
         MangaDexJson.decodeFromString(ListSerializer(StoredGroup.serializer()), json).map {
             ScanlationGroup(GroupId(it.id), it.name)
         }
-
-    private fun chaptersKey(mangaId: MangaId, policy: ContentPolicy, offset: Int): String {
-        val ratings = policy.ratings.joinToString(",") { it.wire }
-        val languages = policy.languages.joinToString(",")
-        return "manga/${mangaId.value}/feed?ratings=$ratings&languages=$languages&offset=$offset&limit=$CHAPTER_PAGE_SIZE"
-    }
 
     @Serializable
     private data class StoredGroup(val id: String, val name: String)
