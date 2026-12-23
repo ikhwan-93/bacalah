@@ -5,14 +5,13 @@ import app.bacalah.core.data.HistoryRepository
 import app.bacalah.core.data.ProgressRepository
 import app.bacalah.core.data.ReadingProgress
 import app.bacalah.core.data.SettingsRepository
+import app.bacalah.core.data.toChapter
 import app.bacalah.core.db.BacalahDb
 import app.bacalah.core.db.Download
 import app.bacalah.core.model.Chapter
 import app.bacalah.core.model.ChapterId
 import app.bacalah.core.model.ChapterRow
-import app.bacalah.core.model.GroupId
 import app.bacalah.core.model.MangaId
-import app.bacalah.core.model.ScanlationGroup
 import app.bacalah.core.network.AtHomeServer
 import app.bacalah.core.network.MangaDexApi
 import app.bacalah.core.network.MangaDexException
@@ -20,7 +19,6 @@ import app.bacalah.core.network.MangaDexJson
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import okio.Path
@@ -38,7 +36,8 @@ data class LoadedChapter(val chapter: Chapter, val pages: List<PageSource>)
  * Opens chapters for the reader: builds the page list, serves one page, and keeps progress and history.
  *
  * [downloader] holds the online store, so a page with a URL is downloaded into it; a page of a finished
- * download has no URL and is read straight from [downloadStore]. [prefetchNextChapter] loads the next
+ * download has no URL and is read straight from [downloadStore]. [onlineStore] is that same store, kept
+ * so callers can inspect the online cache. [prefetchNextChapter] loads the next
  * chapter with `recordHistory = false`, so only a chapter the reader actually opens moves the
  * continue-reading shelf.
  *
@@ -59,26 +58,23 @@ class ReaderRepository(
      * Loads [chapterId] for reading.
      *
      * A chapter whose download is finished and whose every page file is in [downloadStore] is served from
-     * there, without a network call and without a history write; its [LoadedChapter.chapter] is the stored
-     * chapter, or a bare one built from the download row when only that row is left. Every other chapter
-     * comes from the API: the stored chapter when there is one, the page server for its file names, and
-     * `{baseUrl}/data/{hash}/{file}` or, with data saver on, `{baseUrl}/data-saver/{hash}/{file}`.
+     * there, without a network call; its [LoadedChapter.chapter] is the stored chapter, or a bare one built
+     * from the download row when only that row is left. Every other chapter comes from the API: the stored
+     * chapter when there is one, the page server for its file names, and `{baseUrl}/data/{hash}/{file}` or,
+     * with data saver on, `{baseUrl}/data-saver/{hash}/{file}`.
      *
-     * The chapter is recorded as the continue-reading chapter at page 0 unless [recordHistory] is false.
+     * The chapter is recorded as the continue-reading chapter at page 0 unless [recordHistory] is false,
+     * whether it was read from the download store or from the API: history is a local write, so a
+     * downloaded chapter moves the shelf exactly like an online one.
      */
     suspend fun load(
         mangaId: MangaId,
         chapterId: ChapterId,
         recordHistory: Boolean = true,
     ): LoadedChapter {
-        downloadedChapter(chapterId)?.let { return it }
-        val chapter = storedChapter(chapterId)
-            ?: api.chapter(chapterId)
-            ?: throw MangaDexException.Unexpected("chapter not found: ${chapterId.value}", null)
-        val server = api.atHomeServer(chapterId)
-        val pages = onlinePages(chapterId, server, dataSaver = settings.dataSaver.first())
+        val loaded = downloadedChapter(chapterId) ?: onlineChapter(chapterId)
         if (recordHistory) history.record(mangaId, chapterId, 0)
-        return LoadedChapter(chapter, pages)
+        return loaded
     }
 
     /**
@@ -88,7 +84,7 @@ class ReaderRepository(
     suspend fun page(chapter: LoadedChapter, index: Int): Path {
         val source = chapter.pages[index]
         if (source.url.isEmpty()) return storedDownloadedPage(source.key)
-        return onlineStore.file(source.key) ?: downloader.page(source.url, source.key)
+        return downloader.page(source.url, source.key)
     }
 
     /** Saves [index] as the page read of the chapter, completed when it is the chapter's last page. */
@@ -128,13 +124,22 @@ class ReaderRepository(
     suspend fun prefetchNextChapter(mangaId: MangaId, next: ChapterId) {
         val loaded = load(mangaId, next, recordHistory = false)
         for (source in loaded.pages.take(PREFETCH_PAGES)) {
+            // A downloaded page has no URL: its file is already local, so there is nothing to prefetch.
             if (source.url.isEmpty()) continue
             downloader.prefetch(source.url, source.key)
         }
     }
 
+    private suspend fun onlineChapter(chapterId: ChapterId): LoadedChapter {
+        val chapter = storedChapter(chapterId)
+            ?: api.chapter(chapterId)
+            ?: throw MangaDexException.Unexpected("chapter not found: ${chapterId.value}", null)
+        val server = api.atHomeServer(chapterId)
+        return LoadedChapter(chapter, onlinePages(chapterId, server, dataSaver = settings.dataSaver.first()))
+    }
+
     private suspend fun storedChapter(chapterId: ChapterId): Chapter? =
-        db.chapterQueries.selectChapterById(chapterId.value).executeAsOneOrNull()?.toModel()
+        db.chapterQueries.selectChapterById(chapterId.value).executeAsOneOrNull()?.toChapter()
 
     private suspend fun storedDownloadedPage(key: PageKey): Path =
         downloadStore.file(key)
@@ -190,28 +195,6 @@ class ReaderRepository(
     } catch (_: IllegalArgumentException) {
         null
     }
-
-    private fun app.bacalah.core.db.Chapter.toModel(): Chapter = Chapter(
-        id = ChapterId(id),
-        mangaId = MangaId(mangaId),
-        volume = volume,
-        number = number,
-        title = title,
-        language = language,
-        pages = pages.toInt(),
-        publishAt = Instant.fromEpochMilliseconds(publishAt),
-        externalUrl = externalUrl,
-        unavailable = unavailable != 0L,
-        groups = decodeGroups(groups),
-    )
-
-    private fun decodeGroups(json: String): List<ScanlationGroup> =
-        MangaDexJson.decodeFromString(ListSerializer(StoredGroup.serializer()), json).map {
-            ScanlationGroup(GroupId(it.id), it.name)
-        }
-
-    @Serializable
-    private data class StoredGroup(val id: String, val name: String)
 
     private companion object {
         const val COMPLETED_STATE = "COMPLETED"

@@ -4,21 +4,15 @@ import app.bacalah.core.db.BacalahDb
 import app.bacalah.core.model.Chapter
 import app.bacalah.core.model.ChapterId
 import app.bacalah.core.model.ChapterRow
-import app.bacalah.core.model.GroupId
 import app.bacalah.core.model.Manga
 import app.bacalah.core.model.MangaId
 import app.bacalah.core.model.MangaStatistics
-import app.bacalah.core.model.ScanlationGroup
 import app.bacalah.core.network.MangaDexApi
 import app.bacalah.core.network.MangaDexException
-import app.bacalah.core.network.MangaDexJson
 import kotlin.time.Clock
-import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
 
 data class MangaDetails(val manga: Manga, val statistics: MangaStatistics)
 
@@ -71,7 +65,7 @@ class MangaRepository(
                         publishAt = chapter.publishAt.toEpochMilliseconds(),
                         externalUrl = chapter.externalUrl,
                         unavailable = if (chapter.unavailable) 1L else 0L,
-                        groups = encodeGroups(chapter.groups),
+                        groups = encodeStoredGroups(chapter.groups),
                         chapterIndex = index.toLong(),
                     )
                 }
@@ -85,13 +79,13 @@ class MangaRepository(
 
     suspend fun chapter(chapterId: ChapterId): Chapter? {
         val stored = db.chapterQueries.selectChapterById(chapterId.value).executeAsOneOrNull()
-        if (stored != null) return stored.toModel()
+        if (stored != null) return stored.toChapter()
         return api.chapter(chapterId)
     }
 
     private fun storedRows(mangaId: MangaId): List<ChapterRow> =
         ChapterMerger.merge(
-            db.chapterQueries.selectChaptersByManga(mangaId.value).executeAsList().map { it.toModel() },
+            db.chapterQueries.selectChaptersByManga(mangaId.value).executeAsList().map { it.toChapter() },
         )
 
     private fun saveManga(manga: Manga) {
@@ -112,34 +106,6 @@ class MangaRepository(
             )
         }
     }
-
-    private fun app.bacalah.core.db.Chapter.toModel(): Chapter = Chapter(
-        id = ChapterId(id),
-        mangaId = MangaId(mangaId),
-        volume = volume,
-        number = number,
-        title = title,
-        language = language,
-        pages = pages.toInt(),
-        publishAt = Instant.fromEpochMilliseconds(publishAt),
-        externalUrl = externalUrl,
-        unavailable = unavailable != 0L,
-        groups = decodeGroups(groups),
-    )
-
-    private fun encodeGroups(groups: List<ScanlationGroup>): String =
-        MangaDexJson.encodeToString(
-            ListSerializer(StoredGroup.serializer()),
-            groups.map { StoredGroup(it.id.value, it.name) },
-        )
-
-    private fun decodeGroups(json: String): List<ScanlationGroup> =
-        MangaDexJson.decodeFromString(ListSerializer(StoredGroup.serializer()), json).map {
-            ScanlationGroup(GroupId(it.id), it.name)
-        }
-
-    @Serializable
-    private data class StoredGroup(val id: String, val name: String)
 
     private companion object {
         const val CHAPTER_PAGE_SIZE = 500

@@ -262,7 +262,25 @@ class ReaderTest {
         assertEquals(h.downloadStore.file(first), path)
         assertContentEquals(byteArrayOf(1, 2), h.downloadFileSystem.read(path) { readByteArray() })
         assertTrue(h.fetcher.calls.isEmpty())
-        assertNull(h.db.historyQueries.selectHistoryForManga("m1").executeAsOneOrNull())
+        val history = assertNotNull(h.db.historyQueries.selectHistoryForManga("m1").executeAsOneOrNull())
+        assertEquals("c1", history.chapterId)
+        assertEquals(0L, history.page)
+        assertEquals(1_000L, history.updatedAt)
+
+        val other = ChapterId("c2")
+        storeDownload(h.db, "c2", listOf("p1.png"))
+        h.downloadStore.put(PageKey.downloaded(other, "p1.png"), byteArrayOf(5))
+        time = 2_000L
+        h.reader.load(mangaId, other, recordHistory = false)
+
+        val unchanged = assertNotNull(h.db.historyQueries.selectHistoryForManga("m1").executeAsOneOrNull())
+        assertEquals("c1", unchanged.chapterId)
+        assertEquals(0L, unchanged.page)
+        assertEquals(1_000L, unchanged.updatedAt)
+        assertEquals(1, h.db.historyQueries.selectHistory().executeAsList().size)
+        assertTrue(h.fetcher.calls.isEmpty())
+        assertTrue(h.api.atHomeServerCalls.isEmpty())
+        assertTrue(h.api.chapterCalls.isEmpty())
     }
 
     @Test fun a_downloaded_chapter_keeps_the_stored_chapter_row() = runTest {
