@@ -1,0 +1,84 @@
+package app.bacalah.core.reader
+
+import app.bacalah.core.network.MangaDexException
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.request.get
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import okio.Path
+
+/** Fetches the bytes of one page image. */
+fun interface ImageFetcher {
+    suspend fun fetch(url: String): ByteArray
+}
+
+/**
+ * Downloads page images over HTTP with [client].
+ *
+ * [client] must not install `ContentNegotiation`: a page is raw image bytes, not a JSON document, and is
+ * built by [HttpClientFactory.createImage].
+ */
+class HttpImageFetcher(private val client: HttpClient) : ImageFetcher {
+    override suspend fun fetch(url: String): ByteArray = client.get(url).body<ByteArray>()
+}
+
+/**
+ * Downloads pages into [store] and hands back the stored file, at most [concurrency] fetches at a time.
+ *
+ * [page] serves a page that is already stored without asking [fetcher] again. A failure of [fetcher] is
+ * thrown as [MangaDexException.Network] (a [MangaDexException] passes through unchanged) and a failure to
+ * write [store] propagates as it is; either way the page stays out of the store and the permit is released.
+ *
+ * [prefetch] starts the same work in [scope] and returns at once. Its failures are dropped: a prefetched
+ * page is only a head start, and the reader downloads it again when the page is opened.
+ */
+class ImageDownloader(
+    private val fetcher: ImageFetcher,
+    private val store: PageStore,
+    concurrency: Int = 3,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) {
+    private val permits = Semaphore(concurrency)
+
+    init {
+        require(concurrency > 0) { "concurrency must be positive: $concurrency" }
+    }
+
+    suspend fun page(url: String, key: PageKey): Path {
+        store.file(key)?.let { return it }
+        return permits.withPermit {
+            // A prefetch may have stored this page while this call waited for a permit.
+            store.file(key)?.let { return@withPermit it }
+            store.put(key, fetch(url))
+            store.file(key) ?: throw MangaDexException.Unexpected("page not stored: ${key.value}", null)
+        }
+    }
+
+    suspend fun prefetch(url: String, key: PageKey) {
+        scope.launch {
+            try {
+                page(url, key)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                // A page that was not prefetched is downloaded again when the reader opens it.
+            }
+        }
+    }
+
+    private suspend fun fetch(url: String): ByteArray = try {
+        fetcher.fetch(url)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (known: MangaDexException) {
+        throw known
+    } catch (failed: Exception) {
+        throw MangaDexException.Network(failed)
+    }
+}

@@ -14,7 +14,9 @@ import app.bacalah.core.network.AtHomeServer
 import app.bacalah.core.network.MangaDexApi
 import app.bacalah.core.network.MangaDexException
 import app.bacalah.core.network.MangaSearchFilters
+import app.bacalah.core.reader.ImageFetcher
 import com.russhwolf.settings.MapSettings
+import kotlinx.coroutines.yield
 
 data class PageCall(val policy: ContentPolicy, val offset: Int, val limit: Int)
 
@@ -141,6 +143,39 @@ class FakeMangaDexApi : MangaDexApi {
         tagsCalls += Unit
         failure?.let { throw it }
         return tagsResults.removeFirstOrNull() ?: emptyList()
+    }
+}
+
+/**
+ * Records every URL it is asked for and answers with [bytes], or throws [failure].
+ * [bytesByUrl] and [failuresByUrl] override both for one URL.
+ *
+ * Each fetch suspends once before it answers, like a real download, so a test can see how many fetches
+ * run at the same time through [maxInFlight].
+ */
+class FakeImageFetcher(var bytes: ByteArray = byteArrayOf(1, 2, 3, 4)) : ImageFetcher {
+    var failure: Throwable? = null
+    val calls = mutableListOf<String>()
+    val bytesByUrl = mutableMapOf<String, ByteArray>()
+    val failuresByUrl = mutableMapOf<String, Throwable>()
+
+    /** The most fetches that were ever running at the same time. */
+    var maxInFlight = 0
+        private set
+    private var inFlight = 0
+
+    override suspend fun fetch(url: String): ByteArray {
+        calls += url
+        inFlight++
+        maxInFlight = maxOf(maxInFlight, inFlight)
+        try {
+            yield()
+            failuresByUrl[url]?.let { throw it }
+            failure?.let { throw it }
+            return bytesByUrl[url] ?: bytes
+        } finally {
+            inFlight--
+        }
     }
 }
 

@@ -26,4 +26,13 @@ object HttpClientFactory {
                 accept(ContentType.Application.Json)
             }
         }
+
+    /** The client for page images: no content negotiation, because a page is raw image bytes. */
+    fun createImage(engine: HttpClientEngineFactory<*>, platform: String): HttpClient =
+        HttpClient(engine) {
+            expectSuccess = true
+            defaultRequest {
+                header(HttpHeaders.UserAgent, AppInfo.userAgent(platform))
+            }
+        }
 }
