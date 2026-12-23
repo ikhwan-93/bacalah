@@ -45,8 +45,9 @@ private fun String?.toPublicationStatus(): PublicationStatus =
             else -> PublicationStatus.UNKNOWN
         }
 
+/** A rating word the app does not know is [ContentRating.UNKNOWN], never [ContentRating.SAFE]. */
 private fun String?.toContentRating(): ContentRating =
-    ContentRating.entries.firstOrNull { it.wire == this } ?: ContentRating.SAFE
+    ContentRating.entries.firstOrNull { it.wire == this } ?: ContentRating.UNKNOWN
 
 private fun List<RelationshipDto>.namesOf(type: String): List<String> =
     filter { it.type == type }.mapNotNull { it.attributes?.name }
@@ -70,6 +71,6 @@ internal fun ChapterDto.toModel(mangaId: MangaId): Chapter = Chapter(
 internal fun StatisticsDto.toModel(mangaId: MangaId): MangaStatistics = MangaStatistics(
     mangaId = mangaId,
     rating = rating?.bayesian,
-    votes = rating?.distribution?.values?.sum() ?: 0,
+    votes = rating?.distribution?.values?.sum(),
     follows = follows,
 )

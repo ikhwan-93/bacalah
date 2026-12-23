@@ -1,10 +1,15 @@
 package app.bacalah.core.model
 
+/**
+ * [UNKNOWN] is for a rating word the app does not know. The app hides adult content by default,
+ * so an unrecognised rating must not be treated as [SAFE].
+ */
 enum class ContentRating {
     SAFE,
     SUGGESTIVE,
     EROTICA,
     PORNOGRAPHIC,
+    UNKNOWN,
     ;
 
     val wire: String = name.lowercase()

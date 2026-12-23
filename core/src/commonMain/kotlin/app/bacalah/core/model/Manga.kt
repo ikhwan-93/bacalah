@@ -37,7 +37,8 @@ data class Manga(
         get() = coverFileName?.let { "https://uploads.mangadex.org/covers/${id.value}/$it.256.jpg" }
 }
 
-data class MangaStatistics(val mangaId: MangaId, val rating: Double?, val votes: Int, val follows: Long)
+/** [votes] is the sum of the rating distribution; it is null when MangaDex did not send a distribution. */
+data class MangaStatistics(val mangaId: MangaId, val rating: Double?, val votes: Int?, val follows: Long)
 
 /**
  * Picks a localized value: the one for [language], else the English one, else any one that is present.

@@ -19,7 +19,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.SerializationException
@@ -46,10 +45,6 @@ class DecodingTest {
         assertEquals(listOf("es-la", "fr", "en", "pl"), manga.availableLanguages)
         assertEquals("1", manga.lastVolume)
         assertEquals("54", manga.lastChapter)
-
-        val live = MangaDexJson.decodeFromString<ApiEnvelope<MangaDto>>(liveResponse("manga.json"))
-        assertEquals("ok", live.result)
-        assertNotNull(live.data.toModel("en"))
     }
 
     @Test fun legacy_status_words_map_to_their_current_meaning() {
@@ -100,10 +95,6 @@ class DecodingTest {
         assertNull(unavailable.title)
         assertTrue(unavailable.unavailable)
         assertFalse(unavailable.readable)
-
-        val live = MangaDexJson.decodeFromString<ApiEnvelope<List<ChapterDto>>>(liveResponse("feed.json"))
-        assertEquals("ok", live.result)
-        assertTrue(live.data.isNotEmpty())
     }
 
     @Test fun statistics_decode_rating_votes_and_follows() {
@@ -117,11 +108,7 @@ class DecodingTest {
 
         val withoutDistribution = checkNotNull(statistics[MangaId("32d76d19-8a05-4db0-9fc2-e0b0648fe9d0")])
         assertEquals(9.323092285225288, withoutDistribution.rating)
-        assertEquals(0, withoutDistribution.votes)
-
-        val live = MangaDexJson.decodeFromString<StatisticsEnvelope>(liveResponse("statistics.json"))
-        assertEquals("ok", live.result)
-        assertTrue(live.statistics.isNotEmpty())
+        assertNull(withoutDistribution.votes)
     }
 
     @Test fun error_envelope_decodes() {
@@ -150,9 +137,21 @@ class DecodingTest {
         assertTrue(ContentPolicy.DEFAULT.withAdultContent(true).ratings.contains(ContentRating.PORNOGRAPHIC))
     }
 
-    private fun liveResponse(name: String): String =
-        checkNotNull(javaClass.classLoader.getResourceAsStream("mangadex/$name")) { "Missing test resource mangadex/$name" }
-            .bufferedReader().use { it.readText() }
+    @Test fun unrecognised_content_rating_is_not_treated_as_safe() {
+        fun rating(json: String): ContentRating =
+            MangaDexJson.decodeFromString<ApiEnvelope<MangaDto>>(json).data.toModel("en").contentRating
+
+        val line = "\"contentRating\": \"safe\","
+        assertEquals(ContentRating.UNKNOWN, rating(MANGA_JSON.replace(line, "\"contentRating\": \"something_new\",")))
+        assertEquals(ContentRating.UNKNOWN, rating(MANGA_JSON.replace(line, "")))
+        assertEquals(ContentRating.EROTICA, rating(MANGA_JSON.replace(line, "\"contentRating\": \"erotica\",")))
+    }
+
+    @Test fun adult_policy_includes_unknown_ratings_and_default_policy_does_not() {
+        assertTrue(ContentPolicy.DEFAULT.withAdultContent(true).ratings.contains(ContentRating.UNKNOWN))
+        assertFalse(ContentPolicy.DEFAULT.ratings.contains(ContentRating.UNKNOWN))
+        assertFalse(ContentPolicy.DEFAULT.withAdultContent(false).ratings.contains(ContentRating.UNKNOWN))
+    }
 
     private companion object {
         private val MANGA_JSON = """

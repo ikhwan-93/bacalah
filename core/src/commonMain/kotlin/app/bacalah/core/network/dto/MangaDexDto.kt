@@ -81,6 +81,6 @@ internal data class StatisticsEnvelope(val result: String, val statistics: Map<S
 @Serializable
 internal data class StatisticsDto(val rating: RatingDto? = null, val follows: Long)
 
-/** The rating distribution is only sent for single-manga requests. */
+/** The rating distribution is only sent for single-manga requests, so it is null for batch statistics. */
 @Serializable
-internal data class RatingDto(val bayesian: Double? = null, val distribution: Map<String, Int> = emptyMap())
+internal data class RatingDto(val bayesian: Double? = null, val distribution: Map<String, Int>? = null)
