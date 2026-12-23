@@ -43,7 +43,8 @@ inline value class PageKey(val value: String) {
  * final path, so a killed process or a failed write leaves either the previous page or no page at the
  * final path, never a half-written one. A crash can leave a scratch file behind; [trim] deletes every
  * scratch file it finds before it evicts a page, so they cannot pile up, and [file] never serves one
- * because no page key may resolve to a `*.part` path.
+ * because no page key may resolve to a `*.part` path. With `maxBytes = Long.MAX_VALUE` [trim] returns at
+ * once: a store with no limit is never walked, so nothing in it is deleted or measured.
  */
 class PageStore(
     private val fileSystem: FileSystem,
@@ -117,12 +118,14 @@ class PageStore(
     suspend fun totalBytes(): Long = mutex.withLock { storedFiles().filterNot { it.isScratch }.sumOf { it.size } }
 
     suspend fun trim() = mutex.withLock {
+        // A store with no limit has nothing to trim; skipping the directory walk keeps the download store
+        // (maxBytes = Long.MAX_VALUE) untouched and every write there cheap.
+        if (maxBytes == Long.MAX_VALUE) return@withLock
         val files = storedFiles()
         for (stored in files) {
             // A crash between the scratch write and the move leaves this behind; it is never a page.
             if (stored.isScratch) deleteQuietly(stored.path)
         }
-        if (maxBytes == Long.MAX_VALUE) return@withLock
         val pages = files.filterNot { it.isScratch }
         var total = pages.sumOf { it.size }
         for (stored in pages.sortedWith(evictionOrder)) {

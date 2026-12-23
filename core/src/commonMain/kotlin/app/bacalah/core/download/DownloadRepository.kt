@@ -41,9 +41,10 @@ data class Download(
 /**
  * Downloads chapters for offline reading, and keeps the download queue in the `download` table.
  *
- * One worker loop runs in [scope] for the whole life of the repository. Before it waits for work it marks
- * every row left `DOWNLOADING` by an earlier run as `PAUSED` (a killed app cannot still be downloading),
- * then it takes the oldest `QUEUED` chapter and works on it alone: it asks the API for the page list, stores
+ * One worker loop runs in [scope] for the whole life of the repository. Its first step, before it waits
+ * for work, marks every row left `DOWNLOADING` by an earlier run as `PAUSED` (a killed app cannot still be
+ * downloading); this sweep runs inside the worker's coroutine rather than on the thread that constructs
+ * the repository, so the constructor does no disk work. Then it takes the oldest `QUEUED` chapter and works on it alone: it asks the API for the page list, stores
  * the full-quality pages three at a time through [downloader] (which writes into [downloadStore] under
  * `PageKey.downloaded`), and writes progress after each window with a plain `UPDATE` that leaves `pageFiles`
  * alone. Between windows it re-reads the row, so a [pause] or a [cancel] takes effect inside a chapter. A
@@ -75,8 +76,11 @@ class DownloadRepository(
     private val wakes = Channel<Unit>(Channel.CONFLATED)
 
     init {
-        db.downloadQueries.markDownloadingAsPaused()
         scope.launch {
+            // The start-up sweep runs here, on [scope], not on the thread that constructs the repository.
+            // It completes before the loop takes any work, so rows left DOWNLOADING by a previous run are
+            // PAUSED before the worker picks any row.
+            db.downloadQueries.markDownloadingAsPaused()
             // Queued chapters from an earlier run are picked up even when nothing enqueues this time.
             wakes.trySend(Unit)
             for (wake in wakes) {

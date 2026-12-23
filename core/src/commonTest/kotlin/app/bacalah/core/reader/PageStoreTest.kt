@@ -287,6 +287,48 @@ class PageStoreTest {
         assertEquals(0L, store.totalBytes())
     }
 
+    @Test fun online_cache_is_trimmed_after_writes_and_never_evicts_a_downloaded_page() = runTest {
+        val online = PageStore(FakeFileSystem(), root, maxBytes = 100)
+        val fetcher = app.bacalah.core.FakeImageFetcher(bytes = ByteArray(40))
+        val downloader = ImageDownloader(fetcher, online, scope = this)
+        val chapter = ChapterId("c1")
+        val keys = (1..4).map { PageKey.online(chapter, "p$it.png") }
+
+        for (key in keys) {
+            downloader.page("https://uploads.example/${key.value}", key)
+        }
+
+        assertNull(online.file(keys[0]), "the oldest online page was never evicted")
+        assertNull(online.file(keys[1]))
+        assertNotNull(online.file(keys[2]))
+        assertNotNull(online.file(keys[3]))
+        assertEquals(2L * fetcher.bytes.size, online.totalBytes())
+
+        val downloads = PageStore(FakeFileSystem(), "/downloads".toPath(), maxBytes = Long.MAX_VALUE)
+        val downloadFetcher = app.bacalah.core.FakeImageFetcher(bytes = ByteArray(40))
+        val downloadDownloader = ImageDownloader(downloadFetcher, downloads, scope = this)
+        val downloaded = (1..10).map { PageKey.downloaded(chapter, "p$it.png") }
+
+        for (key in downloaded) {
+            downloadDownloader.page("https://uploads.example/${key.value}", key)
+        }
+
+        downloaded.forEach { assertNotNull(downloads.file(it), "a downloaded page was evicted: ${it.value}") }
+        assertEquals(10L * downloadFetcher.bytes.size, downloads.totalBytes())
+    }
+
+    @Test fun trim_of_a_store_with_no_limit_leaves_every_page() = runTest {
+        val fileSystem = FakeFileSystem()
+        val store = PageStore(fileSystem, root, maxBytes = Long.MAX_VALUE)
+        val keys = (1..5).map { page("p$it.jpg") }
+        keys.forEach { store.put(it, bytes(40)) }
+
+        store.trim()
+
+        keys.forEach { assertNotNull(store.file(it)) }
+        assertEquals(200L, store.totalBytes())
+    }
+
     @Test fun a_successful_put_leaves_no_scratch_file_behind() = runTest {
         val fileSystem = FakeFileSystem()
         val store = PageStore(fileSystem, root, maxBytes = 1000)

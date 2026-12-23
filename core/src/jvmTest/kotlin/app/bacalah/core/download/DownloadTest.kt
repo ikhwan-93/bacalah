@@ -599,6 +599,8 @@ class DownloadTest {
         )
 
         val h = harness(db = db)
+        // The start-up sweep runs on the repository's scope, so let it run before reading the row.
+        runCurrent()
 
         assertEquals(
             listOf(Download(c1, mangaId, DownloadState.PAUSED, 2, 5)),

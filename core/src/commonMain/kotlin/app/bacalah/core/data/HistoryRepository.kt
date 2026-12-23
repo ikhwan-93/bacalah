@@ -2,6 +2,7 @@ package app.bacalah.core.data
 
 import app.bacalah.core.db.BacalahDb
 import app.bacalah.core.model.ChapterId
+import app.bacalah.core.model.ContentRating
 import app.bacalah.core.model.Manga
 import app.bacalah.core.model.MangaId
 import app.cash.sqldelight.coroutines.asFlow
@@ -28,14 +29,31 @@ class HistoryRepository(
     private val db: BacalahDb,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
-    /** Replaces the manga's history row with [chapterId] at [page] and the current time. */
+    /**
+     * Replaces the manga's history row with [chapterId] at [page] and the current time. When no manga row
+     * exists for [mangaId] yet (the chapter was opened from a search result or a deep link), a placeholder
+     * row is inserted in the same transaction so `selectContinueReading`, which joins on `manga`, can show
+     * it. An existing manga row is never modified: `insertMangaIfAbsent` ignores it, so its title, reading
+     * direction and added time survive.
+     */
     suspend fun record(mangaId: MangaId, chapterId: ChapterId, page: Int) {
-        db.historyQueries.upsertHistory(
-            mangaId = mangaId.value,
-            chapterId = chapterId.value,
-            page = page.toLong(),
-            updatedAt = now(),
-        )
+        val timestamp = now()
+        db.transaction {
+            db.mangaQueries.insertMangaIfAbsent(
+                id = mangaId.value,
+                title = "",
+                coverFileName = null,
+                contentRating = ContentRating.SAFE.wire,
+                readingDirection = null,
+                addedAt = timestamp,
+            )
+            db.historyQueries.upsertHistory(
+                mangaId = mangaId.value,
+                chapterId = chapterId.value,
+                page = page.toLong(),
+                updatedAt = timestamp,
+            )
+        }
     }
 
     /** Recorded manga, most recently read first. [chapterNumber] is null when the chapter is not stored. */

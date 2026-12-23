@@ -454,22 +454,22 @@ class ReaderTest {
 
         assertEquals(
             ChapterId("c2-g2"),
-            h.reader.nextChapterId(mangaId, ChapterId("c1-g1"), rows),
+            h.reader.nextChapterId(ChapterId("c1-g1"), rows),
         )
         assertEquals(
             ChapterId("c2-g2"),
-            h.reader.nextChapterId(mangaId, ChapterId("c1-g2"), rows),
+            h.reader.nextChapterId(ChapterId("c1-g2"), rows),
         )
-        assertNull(h.reader.nextChapterId(mangaId, ChapterId("c2-g1"), rows))
-        assertNull(h.reader.nextChapterId(mangaId, ChapterId("c2-g2"), rows))
+        assertNull(h.reader.nextChapterId(ChapterId("c2-g1"), rows))
+        assertNull(h.reader.nextChapterId(ChapterId("c2-g2"), rows))
 
         h.settings.setPreferredGroups(listOf(GroupId("g1")))
 
         assertEquals(
             ChapterId("c2-g1"),
-            h.reader.nextChapterId(mangaId, ChapterId("c1-g1"), rows),
+            h.reader.nextChapterId(ChapterId("c1-g1"), rows),
         )
-        assertNull(h.reader.nextChapterId(mangaId, ChapterId("c-missing"), rows))
+        assertNull(h.reader.nextChapterId(ChapterId("c-missing"), rows))
     }
 
     @Test fun the_http_fetcher_returns_raw_image_bytes() = runTest {

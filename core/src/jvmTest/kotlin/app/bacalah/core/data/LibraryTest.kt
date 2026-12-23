@@ -361,6 +361,48 @@ class LibraryTest {
         assertEquals(listOf("m2"), history.continueReading().first().map { it.manga.id.value })
     }
 
+    @Test fun history_record_creates_a_placeholder_manga_row_when_none_exists() = runTest {
+        val db = testDb()
+        val history = HistoryRepository(db, now)
+        time = 1_000L
+
+        history.record(m3, ChapterId("c3"), 4)
+
+        val row = assertNotNull(db.mangaQueries.selectMangaById("m3").executeAsOneOrNull())
+        assertEquals("", row.title)
+        assertNull(row.coverFileName)
+        assertEquals("safe", row.contentRating)
+        assertNull(row.readingDirection)
+        assertEquals(1_000L, row.addedAt)
+        val shown = history.continueReading().first().single()
+        assertEquals("m3", shown.manga.id.value)
+        assertEquals("", shown.manga.title)
+        assertEquals(ChapterId("c3"), shown.chapterId)
+        assertEquals(4, shown.page)
+        assertEquals(1_000L, shown.updatedAt.toEpochMilliseconds())
+    }
+
+    @Test fun history_record_keeps_an_existing_manga_row_untouched() = runTest {
+        val db = testDb()
+        val library = LibraryRepository(db, now)
+        val progress = ProgressRepository(db, now)
+        val history = HistoryRepository(db, now)
+        time = 1_000L
+        library.add(manga("m1", title = "One"))
+        progress.setReadingDirection(m1, ReadingDirection.VERTICAL)
+        val before = assertNotNull(db.mangaQueries.selectMangaById("m1").executeAsOneOrNull())
+
+        time = 5_000L
+        history.record(m1, ChapterId("c9"), 3)
+
+        assertEquals(before, assertNotNull(db.mangaQueries.selectMangaById("m1").executeAsOneOrNull()))
+        val shown = history.continueReading().first().single()
+        assertEquals("One", shown.manga.title)
+        assertEquals(ReadingDirection.VERTICAL, progress.readingDirection(m1).first())
+        assertEquals(ChapterId("c9"), shown.chapterId)
+        assertEquals(3, shown.page)
+    }
+
     private fun manga(
         id: String,
         title: String = "Title $id",

@@ -36,8 +36,9 @@ data class LoadedChapter(val chapter: Chapter, val pages: List<PageSource>)
  * Opens chapters for the reader: builds the page list, serves one page, and keeps progress and history.
  *
  * [downloader] holds the online store, so a page with a URL is downloaded into it; a page of a finished
- * download has no URL and is read straight from [downloadStore]. [onlineStore] is that same store, kept
- * so callers can inspect the online cache. [prefetchNextChapter] loads the next
+ * download has no URL and is read straight from [downloadStore]. [onlineStore] is that same store: this
+ * class never reads it, the downloader owns every online-cache access and trims it after each write, so
+ * it is held here only as the one store reference callers share. [prefetchNextChapter] loads the next
  * chapter with `recordHistory = false`, so only a chapter the reader actually opens moves the
  * continue-reading shelf.
  *
@@ -105,10 +106,10 @@ class ReaderRepository(
     /**
      * The chapter reading should open after [chapterId]: the chapter [ChapterMerger.pick] chooses from the
      * row after the one holding [chapterId], using the preferred groups. Null when the row is last or has
-     * no readable chapter.
+     * no readable chapter. [chapters] are the merged rows of the manga the caller already holds (from
+     * `MangaRepository.chapters(mangaId)`); the manga id is not needed to pick the next one.
      */
     suspend fun nextChapterId(
-        mangaId: MangaId,
         chapterId: ChapterId,
         chapters: List<ChapterRow>,
     ): ChapterId? {
