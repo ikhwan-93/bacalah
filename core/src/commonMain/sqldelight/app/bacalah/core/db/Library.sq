@@ -11,6 +11,30 @@ FROM libraryEntry
 JOIN manga ON manga.id = libraryEntry.mangaId
 ORDER BY libraryEntry.updatedAt DESC;
 
+/**
+ * Library entries with the id of the chapter read most recently for each manga across reading progress and history.
+ * Ties keep the progress chapter.
+ */
+selectLibraryEntriesWithLastRead:
+SELECT manga.id, manga.title, manga.coverFileName, manga.contentRating, manga.readingDirection, manga.addedAt,
+       libraryEntry.status, libraryEntry.updatedAt,
+       CASE
+           WHEN historyRead.chapterId IS NOT NULL
+                AND (progressRead.chapterId IS NULL OR historyRead.updatedAt > progressRead.updatedAt)
+           THEN historyRead.chapterId
+           ELSE progressRead.chapterId
+       END AS lastReadChapterId
+FROM libraryEntry
+JOIN manga ON manga.id = libraryEntry.mangaId
+LEFT JOIN history AS historyRead ON historyRead.mangaId = libraryEntry.mangaId
+LEFT JOIN readingProgress AS progressRead
+       ON progressRead.chapterId = (
+           SELECT chapterId FROM readingProgress
+           WHERE readingProgress.mangaId = libraryEntry.mangaId
+           ORDER BY updatedAt DESC LIMIT 1
+       )
+ORDER BY libraryEntry.updatedAt DESC;
+
 selectLibraryEntry:
 SELECT * FROM libraryEntry WHERE mangaId = ?;
 

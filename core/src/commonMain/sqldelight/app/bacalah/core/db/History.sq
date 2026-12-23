@@ -15,5 +15,14 @@ SELECT * FROM history ORDER BY updatedAt DESC;
 selectHistoryForManga:
 SELECT * FROM history WHERE mangaId = ?;
 
+selectContinueReading:
+SELECT manga.id, manga.title, manga.coverFileName, manga.contentRating, manga.readingDirection, manga.addedAt,
+       history.chapterId, chapter.number, history.page, history.updatedAt
+FROM history
+JOIN manga ON manga.id = history.mangaId
+LEFT JOIN chapter ON chapter.id = history.chapterId
+ORDER BY history.updatedAt DESC
+LIMIT ?;
+
 deleteHistory:
 DELETE FROM history WHERE mangaId = ?;
