@@ -4,18 +4,47 @@ import app.bacalah.core.model.ChapterId
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import okio.ForwardingFileSystem
+import okio.IOException
 import okio.Path
 import okio.Path.Companion.toPath
+import okio.Sink
 import okio.fakefilesystem.FakeFileSystem
 import kotlin.time.Clock
 import kotlin.time.Instant
 
 class PageStoreTest {
     private val root = "/pages".toPath()
+
+    /** Delegates to [delegate], refusing every sink whose path matches [failWhen]. */
+    private class FailingSinkFileSystem(
+        delegate: FakeFileSystem,
+        private val failWhen: (Path) -> Boolean,
+    ) : ForwardingFileSystem(delegate) {
+        var failed = 0
+            private set
+
+        override fun sink(file: Path, mustCreate: Boolean): Sink {
+            if (failWhen(file)) {
+                failed++
+                throw IOException("disk full: $file")
+            }
+            return super.sink(file, mustCreate)
+        }
+    }
+
+    /** Delegates to [delegate], but its `atomicMove` refuses to replace an existing target like `File.renameTo`. */
+    private class RenameOnlyFileSystem(delegate: FakeFileSystem) : ForwardingFileSystem(delegate) {
+        override fun atomicMove(source: Path, target: Path) {
+            if (exists(target)) throw IOException("failed to move $source to $target")
+            super.atomicMove(source, target)
+        }
+    }
 
     private fun page(fileName: String): PageKey = PageKey("online/chapter-1/$fileName")
 
@@ -200,5 +229,166 @@ class PageStoreTest {
         assertFalse(fileSystem.exists(pathOf(older)))
         assertTrue(fileSystem.exists(pathOf(newer)))
         assertEquals(40L, store.totalBytes())
+    }
+
+    @Test fun file_on_a_missing_key_creates_nothing() = runTest {
+        val fileSystem = FakeFileSystem()
+        val store = PageStore(fileSystem, root, maxBytes = 1000)
+
+        assertNull(store.file(page("missing.jpg")))
+
+        assertTrue(fileSystem.allPaths.isEmpty())
+    }
+
+    @Test fun trim_of_equal_mtime_leftovers_evicts_the_smaller_key_first() = runTest {
+        val fixedClock = object : Clock {
+            override fun now(): Instant = Instant.fromEpochMilliseconds(1_000L)
+        }
+        val fileSystem = FakeFileSystem(fixedClock)
+        val keyA = page("a.jpg")
+        val keyB = page("b.jpg")
+        fileSystem.createDirectories(pathOf(keyA).parent!!)
+        fileSystem.write(pathOf(keyA)) { write(bytes(40)) }
+        fileSystem.write(pathOf(keyB)) { write(bytes(40)) }
+        assertEquals(
+            fileSystem.metadata(pathOf(keyA)).lastModifiedAtMillis,
+            fileSystem.metadata(pathOf(keyB)).lastModifiedAtMillis,
+        )
+        val store = PageStore(fileSystem, root, maxBytes = 40)
+
+        store.trim()
+
+        assertFalse(fileSystem.exists(pathOf(keyA)))
+        assertTrue(fileSystem.exists(pathOf(keyB)))
+        assertEquals(40L, store.totalBytes())
+    }
+
+    @Test fun put_and_file_handle_a_zero_length_page() = runTest {
+        val fileSystem = FakeFileSystem()
+        val store = PageStore(fileSystem, root, maxBytes = 1000)
+        val a = page("empty.jpg")
+
+        store.put(a, ByteArray(0))
+
+        assertEquals(pathOf(a), store.file(a))
+        assertEquals(0L, fileSystem.metadata(pathOf(a)).size)
+        assertEquals(0L, store.totalBytes())
+    }
+
+    @Test fun a_successful_put_leaves_no_scratch_file_behind() = runTest {
+        val fileSystem = FakeFileSystem()
+        val store = PageStore(fileSystem, root, maxBytes = 1000)
+        val a = page("a.jpg")
+        store.put(a, bytes(10, value = 1))
+
+        store.put(a, bytes(50, value = 2))
+
+        assertContentEquals(bytes(50, value = 2), fileSystem.read(pathOf(a)) { readByteArray() })
+        assertTrue(fileSystem.allPaths.none { it.name.endsWith(".part") })
+    }
+
+    @Test fun a_failed_put_keeps_the_previous_page_and_propagates() = runTest {
+        val fake = FakeFileSystem()
+        val a = page("a.jpg")
+        PageStore(fake, root, maxBytes = 1000).put(a, bytes(10, value = 1))
+        val fileSystem = FailingSinkFileSystem(fake) { it.name.endsWith(".part") }
+        val store = PageStore(fileSystem, root, maxBytes = 1000)
+
+        val failure = runCatching { store.put(a, bytes(50, value = 2)) }.exceptionOrNull()
+
+        assertTrue(failure is IOException)
+        assertTrue(fileSystem.failed > 0)
+        assertContentEquals(bytes(10, value = 1), fake.read(pathOf(a)) { readByteArray() })
+        assertEquals(10L, store.totalBytes())
+        assertTrue(fake.allPaths.none { it.name.endsWith(".part") })
+    }
+
+    @Test fun a_failed_put_of_a_new_page_leaves_no_file() = runTest {
+        val fake = FakeFileSystem()
+        val a = page("a.jpg")
+        val fileSystem = FailingSinkFileSystem(fake) { it.name.endsWith(".part") }
+        val store = PageStore(fileSystem, root, maxBytes = 1000)
+
+        val failure = runCatching { store.put(a, bytes(50)) }.exceptionOrNull()
+
+        assertTrue(failure is IOException)
+        assertFalse(fake.exists(pathOf(a)))
+        assertNull(store.file(a))
+        assertEquals(0L, store.totalBytes())
+        assertTrue(fake.allPaths.none { it.name.endsWith(".part") })
+    }
+
+    @Test fun trim_deletes_a_leftover_scratch_file_before_any_page() = runTest {
+        val fileSystem = FakeFileSystem()
+        val a = page("a.jpg")
+        val pagePath = pathOf(a)
+        val scratch = pagePath.parent!! / "${pagePath.name}.part"
+        fileSystem.createDirectories(scratch.parent!!)
+        fileSystem.write(pagePath) { write(bytes(40)) }
+        fileSystem.write(scratch) { write(bytes(40)) }
+        val store = PageStore(fileSystem, root, maxBytes = 40)
+
+        assertEquals(40L, store.totalBytes())
+
+        store.trim()
+
+        assertFalse(fileSystem.exists(scratch))
+        assertTrue(fileSystem.exists(pagePath))
+        assertEquals(40L, store.totalBytes())
+        assertFailsWith<IllegalArgumentException> { store.file(PageKey("online/chapter-1/a.jpg.part")) }
+    }
+
+    @Test fun put_file_and_remove_reject_a_key_that_escapes_the_root() = runTest {
+        val fileSystem = FakeFileSystem()
+        val outside = "/escape".toPath()
+        val outsideFile = "/escape.jpg".toPath()
+        val store = PageStore(fileSystem, root, maxBytes = 1000)
+        val escaping = PageKey("../escape")
+        val absolute = PageKey("/escape.jpg")
+
+        assertFailsWith<IllegalArgumentException> { store.put(escaping, bytes(10)) }
+        assertFailsWith<IllegalArgumentException> { store.file(escaping) }
+        assertFailsWith<IllegalArgumentException> { store.remove(escaping) }
+        assertFailsWith<IllegalArgumentException> { store.put(absolute, bytes(10)) }
+        assertFailsWith<IllegalArgumentException> { store.file(absolute) }
+        assertFailsWith<IllegalArgumentException> { store.remove(absolute) }
+        assertFailsWith<IllegalArgumentException> { store.file(PageKey("online/./chapter-1/a.jpg")) }
+        assertFailsWith<IllegalArgumentException> { store.file(PageKey("online//a.jpg")) }
+        assertFailsWith<IllegalArgumentException> { store.file(PageKey("online/chapter-1/a.jpg.part")) }
+
+        assertFalse(fileSystem.exists(outside))
+        assertFalse(fileSystem.exists(outsideFile))
+        assertTrue(fileSystem.allPaths.isEmpty())
+    }
+
+    @Test fun put_over_an_existing_page_survives_a_rename_that_refuses_to_overwrite() = runTest {
+        val fake = FakeFileSystem()
+        val a = page("a.jpg")
+        PageStore(fake, root, maxBytes = 1000).put(a, bytes(10, value = 1))
+        val store = PageStore(RenameOnlyFileSystem(fake), root, maxBytes = 1000)
+
+        store.put(a, bytes(50, value = 2))
+
+        assertContentEquals(bytes(50, value = 2), fake.read(pathOf(a)) { readByteArray() })
+        assertTrue(fake.allPaths.none { it.name.endsWith(".part") })
+        assertEquals(pathOf(a), store.file(a))
+    }
+
+    @Test fun remove_drops_the_emptied_chapter_directory() = runTest {
+        val fileSystem = FakeFileSystem()
+        val store = PageStore(fileSystem, root, maxBytes = 1000)
+        val chapter = ChapterId("chapter-1")
+        val first = PageKey.online(chapter, "01.jpg")
+        val second = PageKey.online(chapter, "02.jpg")
+        store.put(first, bytes(10))
+        store.put(second, bytes(10))
+
+        store.remove(first)
+        assertTrue(fileSystem.metadataOrNull(root / "online" / "chapter-1")?.isDirectory == true)
+
+        store.remove(second)
+        assertNull(fileSystem.metadataOrNull(root / "online" / "chapter-1"))
+        assertTrue(fileSystem.exists(root))
+        assertEquals(0L, store.totalBytes())
     }
 }
