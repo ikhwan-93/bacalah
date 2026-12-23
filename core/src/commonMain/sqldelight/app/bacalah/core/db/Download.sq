@@ -12,11 +12,73 @@ upsertDownload:
 INSERT OR REPLACE INTO download(chapterId, mangaId, state, pagesTotal, pagesDone, pageFiles, updatedAt)
 VALUES (?, ?, ?, ?, ?, ?, ?);
 
+/**
+ * Queues a chapter only when it has no row yet: enqueuing a queued, running, paused, completed or failed
+ * chapter never resets its state, progress or page file names.
+ */
+insertDownloadIfAbsent:
+INSERT OR IGNORE INTO download(chapterId, mangaId, state, pagesTotal, pagesDone, pageFiles, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
 selectDownload:
 SELECT * FROM download WHERE chapterId = ?;
 
 selectDownloads:
 SELECT * FROM download ORDER BY updatedAt ASC;
 
+selectNextQueued:
+SELECT * FROM download WHERE state = 'QUEUED' ORDER BY updatedAt ASC, chapterId ASC LIMIT 1;
+
 deleteDownload:
 DELETE FROM download WHERE chapterId = ?;
+
+/**
+ * A row still marked DOWNLOADING was left by a run that was killed; nothing can be downloading anymore.
+ */
+markDownloadingAsPaused:
+UPDATE download SET state = 'PAUSED' WHERE state = 'DOWNLOADING';
+
+pauseDownload:
+UPDATE download SET state = 'PAUSED' WHERE chapterId = ?;
+
+resumeDownload:
+UPDATE download SET state = 'QUEUED' WHERE chapterId = ?;
+
+/**
+ * Picks a queued chapter up: only a QUEUED row may start, so a pause that landed first is not undone.
+ */
+startDownload:
+UPDATE download SET state = 'DOWNLOADING', pagesTotal = ?, updatedAt = ? WHERE chapterId = ? AND state = 'QUEUED';
+
+/**
+ * Plain progress update: it never touches pageFiles, so the file names written by completeDownload survive.
+ * It changes only state, pagesDone and updatedAt.
+ */
+updateDownloadProgress:
+UPDATE download SET state = ?, pagesDone = ?, updatedAt = ? WHERE chapterId = ?;
+
+/**
+ * The worker's progress write, only for a row that is still DOWNLOADING: a pause that lands while a window is
+ * in flight is not undone by that window's progress write.
+ */
+recordDownloadProgress:
+UPDATE download SET pagesDone = ?, updatedAt = ? WHERE chapterId = ? AND state = 'DOWNLOADING';
+
+/**
+ * Fails the chapter that was taken from the queue, whether the page list or a page fetch failed.
+ */
+failDownload:
+UPDATE download SET state = 'FAILED' WHERE chapterId = ? AND state IN ('QUEUED', 'DOWNLOADING');
+
+/**
+ * Fails a chapter that is still RUNNING. A row that is gone (cancelled) or paused is not touched.
+ */
+recordDownloadFailed:
+UPDATE download SET state = 'FAILED' WHERE chapterId = ? AND state = 'DOWNLOADING';
+
+/**
+ * The only statement that writes pageFiles: the chapter's page names are stored once, with the last page.
+ */
+completeDownload:
+UPDATE download SET state = 'COMPLETED', pagesDone = pagesTotal, pageFiles = ?, updatedAt = ?
+WHERE chapterId = ? AND state = 'DOWNLOADING';

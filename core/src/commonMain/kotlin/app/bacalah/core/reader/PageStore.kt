@@ -86,6 +86,25 @@ class PageStore(
         deleteEmptyDirectories(path.parent)
     }
 
+    /**
+     * Deletes [key]: a stored page, or, when [key] names a directory, every page under it and the directory
+     * itself. It is how a cancelled download drops the pages of a chapter whose file names were never written
+     * to the row. It goes through the same [pathOf] guard, so it can never touch anything outside [root], and
+     * it is harmless when nothing exists. Returns nothing.
+     */
+    suspend fun removeAll(key: PageKey) = mutex.withLock {
+        val path = pathOf(key)
+        if (fileSystem.metadataOrNull(path)?.isDirectory == true) {
+            fileSystem.deleteRecursively(path)
+            val prefix = "${key.value}/"
+            accesses.keys.removeAll { it.value.startsWith(prefix) }
+        } else {
+            accesses.remove(key)
+            if (fileSystem.exists(path)) fileSystem.delete(path)
+        }
+        deleteEmptyDirectories(path.parent)
+    }
+
     suspend fun totalBytes(): Long = mutex.withLock { storedFiles().filterNot { it.isScratch }.sumOf { it.size } }
 
     suspend fun trim() = mutex.withLock {

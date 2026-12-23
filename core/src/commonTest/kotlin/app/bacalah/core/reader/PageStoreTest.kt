@@ -6,6 +6,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -389,6 +390,52 @@ class PageStoreTest {
         store.remove(second)
         assertNull(fileSystem.metadataOrNull(root / "online" / "chapter-1"))
         assertTrue(fileSystem.exists(root))
+        assertEquals(0L, store.totalBytes())
+    }
+
+    @Test fun remove_all_deletes_every_page_of_a_chapter_and_its_directory() = runTest {
+        val fileSystem = FakeFileSystem()
+        val store = PageStore(fileSystem, root, maxBytes = 1000)
+        val chapter = ChapterId("chapter-1")
+        val keys = listOf("01.jpg", "02.jpg", "03.jpg").map { PageKey.downloaded(chapter, it) }
+        keys.forEach { store.put(it, bytes(10)) }
+        val neighbour = PageKey.downloaded(ChapterId("chapter-2"), "01.jpg")
+        store.put(neighbour, bytes(10))
+        val outside = "/outside.bin".toPath()
+        fileSystem.write(outside) { write(bytes(500)) }
+
+        store.removeAll(PageKey("downloaded/chapter-1"))
+
+        keys.forEach { assertNull(store.file(it)) }
+        assertNull(fileSystem.metadataOrNull(root / "downloaded" / "chapter-1"))
+        assertTrue(fileSystem.exists(root / "downloaded" / "chapter-2" / "01.jpg"))
+        assertNotNull(store.file(neighbour))
+        assertTrue(fileSystem.exists(outside))
+        assertEquals(10L, store.totalBytes())
+        store.removeAll(PageKey("downloaded/chapter-1"))
+        store.removeAll(PageKey("downloaded/missing"))
+        assertEquals(10L, store.totalBytes())
+    }
+
+    @Test fun remove_all_rejects_a_key_that_escapes_the_root() = runTest {
+        val fileSystem = FakeFileSystem()
+        val outside = "/escape.bin".toPath()
+        fileSystem.write(outside) { write(bytes(10)) }
+        val outsideDirectory = "/escape-dir/page.jpg".toPath()
+        fileSystem.createDirectories(outsideDirectory.parent!!)
+        fileSystem.write(outsideDirectory) { write(bytes(10)) }
+        val store = PageStore(fileSystem, root, maxBytes = 1000)
+
+        assertFailsWith<IllegalArgumentException> { store.removeAll(PageKey("../escape-dir")) }
+        assertFailsWith<IllegalArgumentException> { store.removeAll(PageKey("../escape.bin")) }
+        assertFailsWith<IllegalArgumentException> { store.removeAll(PageKey("/escape.bin")) }
+        assertFailsWith<IllegalArgumentException> { store.removeAll(PageKey("downloaded/./chapter-1")) }
+        assertFailsWith<IllegalArgumentException> { store.removeAll(PageKey("downloaded//chapter-1")) }
+        assertFailsWith<IllegalArgumentException> { store.removeAll(PageKey("downloaded/chapter-1/a.jpg.part")) }
+
+        assertTrue(fileSystem.exists(outside))
+        assertTrue(fileSystem.exists(outsideDirectory))
+        assertNull(fileSystem.metadataOrNull(root))
         assertEquals(0L, store.totalBytes())
     }
 }
