@@ -19,7 +19,7 @@ Bacalah's backend is finished: browsing, searching, reading, downloading, progre
 ## Non-goals
 
 - No MangaDex login, sync, notifications, comments or social features.
-- No new backend features. Only the small read helpers listed under "Backend additions" are added; approved behaviour does not change.
+- No new user-facing backend behaviour. Only the small read helpers listed under "Backend additions" are added; stored data and approved behaviour do not change.
 - No tablet or landscape-specific layouts. Phones are the target; layouts must merely not break on larger screens.
 - No UI localisation. The language setting chooses content language, not interface language.
 - No light theme, no dynamic colour on Android. The identity is fixed.
@@ -150,14 +150,14 @@ Respect reduced motion: when the OS setting is on, every transform and shared-el
 
 ### Home
 
-Data: `HomeRepository.popular(offset)` and `latestUpdates(offset)`, `HistoryRepository.continueReading(12)`.
+Data: `HomeRepository.popular(offset)` and `latestUpdates(offset)` — the latter enriched with each row's newest uploaded chapter number and publish time — plus `HistoryRepository.continueReading(12)`.
 
 Layout, top to bottom:
 
 1. Header row: "Bacalah" wordmark in Manrope 800 with a small ember book glyph, and a circular search button that switches to the Search tab.
 2. **Continue reading** (only when history is not empty): horizontal row of cards 128dp wide: cover 3:4, title two lines, one metadata line `Ch. 12 · p. 8` (chapter number, page + 1). Tap opens the Reader for that chapter and page. Long-press offers "Remove from history" via `HistoryRepository.remove`.
 3. **Trending today**: section heading and a hero carousel. Card is full width minus the gutter, 16:10, cover cropped from the top, bottom scrim with title (Title), authors (Body secondary) and up to two genre pills. A sliver of the next card peeks at the right edge. Manual swipe with snap and parallax; no auto-advance. Dots below, active dot Ember and wider.
-4. **Latest updates**: list rows with a 56×80 cover, title (Headline), and one metadata line `Ch. 162 · 16m`. Tap opens Details. The next page loads at 70% scroll; the last page shows the end marker.
+4. **Latest updates**: list rows with a 56×80 cover, title (Headline), and one metadata line `Ch. 162 · 16m`: the newest uploaded chapter's number and its publish time, not the manga's `lastChapter` or `updatedAt`. If the lookup finds no chapter for a row, the line falls back to `Updated {relative time}` from `updatedAt`. Tap opens Details. The next page loads at 70% scroll; the last page shows the end marker.
 
 States: skeleton hero and five skeleton rows on first load; if popular fails, the carousel is replaced by a short error strip while latest updates still render; if history is empty, the section is absent (no empty placeholder).
 
@@ -191,8 +191,14 @@ Data: `MangaRepository.details(id)`, `MangaRepository.chapters(id)` (Flow), `Man
 Header, over a full-bleed backdrop of the blurred `coverUrl(512)` with one ember bloom fading into the ground by 320dp:
 
 - Top row of circular glass buttons: back, share (system share sheet with `https://mangadex.org/title/{id}`), bookmark. The bookmark fills Ember when the manga is in the library.
-- Cover 112×160, radius 16, at the left; on the right: title (Title 22), author and artist lines with tiny person and brush glyphs, one metadata line `Ongoing · 2023 · ★ 8.4`, and a genre flow of pills. Rating is `statistics.rating.average` on a 10-point scale; follower count is shown in the Details tab.
-- Action row pinned under the header: primary Ember button "Continue Ch. 12" when a saved page exists and the chapter is unfinished, otherwise "Start reading" (or "Read Ch. 1") opening the first readable chapter in reading order. Secondary glass capsule "Add to Library"; once saved it shows the current status ("Reading") and opens the status sheet, which includes "Remove from library". Adding calls `LibraryRepository.add`, which stores Reading; the status sheet can change it immediately.
+- Cover 112×160, radius 16, at the left; on the right: title (Title 22), author and artist lines with tiny person and brush glyphs, one metadata line `Ongoing · 2023 · ★ 8.4`, and a genre flow of pills. The star shows the API's rating average on a 10-point scale (the bayesian value only if no average came back); follower and comment counts are shown in the Details tab.
+- Action row pinned under the header: one primary Ember button whose label and target follow progress:
+  - no saved progress: "Start reading", opening the first readable chapter in reading order;
+  - saved page on an unfinished chapter: "Continue Ch. 12", opening that chapter at the saved page;
+  - last-read chapter finished and a next chapter exists: "Continue Ch. 13", opening the next readable chapter at page 0;
+  - everything readable finished: "Read again" in the tonal style, opening the first readable chapter.
+
+  Secondary glass capsule "Add to Library"; once saved it shows the current status ("Reading") and opens the status sheet, which includes "Remove from library". Adding calls `LibraryRepository.add`, which stores Reading; the status sheet can change it immediately.
 - Tabs: "Chapters · 129" and "Details", sticky under the action row, with an Ember indicator that slides.
 
 **Chapters tab:**
@@ -272,6 +278,8 @@ Small and read-mostly, allowed in this phase:
 3. `ProgressRepository.progressForManga(mangaId): Flow<List<ReadingProgress>>` for chapter read marks.
 4. `MangaRepository.storedManga(id): Manga?` for download rows that are not in the library.
 5. Preferred group names: store a group's name when the user prefers it and expose `preferredGroupsWithNames` so Settings can show names, not UUIDs. If a name is unknown, show "Group" plus the first six characters of the id.
+6. Richer statistics, parsed additively from the response the app already receives: `MangaStatistics` gains `average`, a ten-bucket `distribution` map and a nullable comment count. The existing bayesian `rating` and `votes` stay. This feeds the header star, the Details rating block and the comment count.
+7. Latest-update rows: `HomeRepository.latestUpdates` resolves each manga's newest uploaded chapter with one batched queued `/chapter` request per page (the page's manga ids, the active language, newest publish time first, up to 100 rows), cached with the page. A manga with no match falls back to its `updatedAt`. No per-row requests.
 
 Nothing else in the backend changes.
 
@@ -302,7 +310,7 @@ Keep the existing `tests` and `ios-compile` jobs. Add:
 
 ## How it is checked
 
-- Backend suite stays green: `:core:jvmTest` and `:core:compileAndroidMain` on every change; the smoke test is not part of CI.
+- Backend suite stays green: `:core:jvmTest` and `:core:compileAndroidMain` on every change; the smoke test is not part of CI. Each backend addition comes with unit tests: statistics parsing (average, buckets, comments, missing fields), the batched latest-update lookup with a mock API, per-manga progress, stored-manga lookup, group names and `coverUrl(512)`.
 - Android is verified locally on the existing `Medium_Phone_API_36.1` emulator: install the release APK, walk every screen with real data, capture `adb exec-out screencap` images of Home, Library, Search, Details, Chapters, Reader (paged and vertical), the end card and Settings, and review them against this document. Reduce-motion and 200% font scale get one pass each.
 - iOS is verified by CI compilation and packaging; the simulator screenshot job gives visual evidence where the runner allows it. No local Mac exists, so iOS runtime bugs are found by reading, by previews where possible, and by the screenshot artifact.
 - Before the phase is called done, run the `unslop` audit over both UIs: spacing and type from the scales above, one ember action per screen, glass only on the five surfaces, no uppercase eyebrows, no emoji, no glows on chrome.
@@ -317,9 +325,12 @@ These are my calls. The owner can change any of them.
 - Ember buttons carry dark ink text for contrast.
 - Exactly five glass surface types; Android glass is translucency plus hairlines, no runtime blur.
 - The Home hero omits ratings because the home page model carries no statistics; ratings appear on Details, where the data exists.
+- Details shows the API's rating average, vote distribution and comment count rather than only the single bayesian value; statistics parsing grows additively to carry them.
+- The "Latest updates" line shows the real newest chapter (one batched request per page), never the manga's declared `lastChapter`, which is often blank and means the final chapter, not the latest release.
+- The Details primary button advances to the next chapter after a finished one; it only returns to chapter 1 when there is nothing left to read.
 - Library is a two-column cover grid with status filters; no reading-progress bar, because the library entry has no page total.
 - Adding to the library defaults to Reading; status changes through the same button afterwards.
-- The median reading direction becomes Vertical automatically for long-strip or web-comic manga, and the user can override per series.
+- The default reading direction becomes Vertical automatically for long-strip or web-comic manga, and the user can override per series.
 - Preferred groups are added from a chapter's group sheet, not from Settings; Settings only orders and removes them.
 - Committed Android signing keystore, documented, for update-compatible sideload builds.
 - XcodeGen project, iOS 26 deployment target, single 1024 icon asset.
