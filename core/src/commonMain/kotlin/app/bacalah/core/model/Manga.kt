@@ -1,0 +1,45 @@
+package app.bacalah.core.model
+
+import kotlin.time.Instant
+
+enum class PublicationStatus {
+    ONGOING,
+    HIATUS,
+    COMPLETED,
+    CANCELLED,
+    UNKNOWN,
+    ;
+
+    val wire: String = name.lowercase()
+}
+
+data class Tag(val id: String, val name: String, val group: String)
+
+data class Manga(
+    val id: MangaId,
+    val title: String,
+    val altTitles: List<String>,
+    val description: String?,
+    val coverFileName: String?,
+    val authors: List<String>,
+    val artists: List<String>,
+    val tags: List<Tag>,
+    val status: PublicationStatus,
+    val year: Int?,
+    val contentRating: ContentRating,
+    val originalLanguage: String,
+    val availableLanguages: List<String>,
+    val lastVolume: String?,
+    val lastChapter: String?,
+    val updatedAt: Instant,
+) {
+    val coverUrl: String?
+        get() = coverFileName?.let { "https://uploads.mangadex.org/covers/${id.value}/$it.256.jpg" }
+}
+
+data class MangaStatistics(val mangaId: MangaId, val rating: Double?, val votes: Int, val follows: Long)
+
+/**
+ * Picks a localized value: the one for [language], else the English one, else any one that is present.
+ */
+fun Map<String, String>.resolve(language: String): String? = this[language] ?: this["en"] ?: values.firstOrNull()
