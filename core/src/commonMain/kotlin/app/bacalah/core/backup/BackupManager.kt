@@ -5,6 +5,7 @@ import app.bacalah.core.db.BacalahDb
 import app.bacalah.core.model.GroupId
 import app.bacalah.core.model.ReadingDirection
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
 
 /**
@@ -14,16 +15,22 @@ import kotlinx.coroutines.flow.first
  * An import never deletes anything: a record only in the backup is added, and a record present on both sides is
  * replaced only when the backup's `updatedAt` is strictly newer, so a tie keeps the local record. A `manga` row is
  * inserted when it is missing and never modified, because its reading direction and added time belong to this
- * device. The whole merge runs in one transaction, so a failure part-way leaves the database as it was.
+ * device. A library, progress or history record is only merged when its manga row exists in the database once the
+ * backup's `manga` rows are in — that is, when the backup carried the manga or this device already had it — because
+ * the library and continue-reading queries join `manga` and could never show an orphan. A skipped record is not
+ * counted in [ImportReport]. The whole merge runs in one transaction, so a failure part-way leaves the database as
+ * it was.
  *
  * Settings live outside SQLite and their setters are suspend functions, so they cannot join that transaction. They
- * are applied after the merge commits (a settings write could not be rolled back with SQLite anyway), and only when
- * this device was a fresh install — no library entries and no history — at the moment `import` was called, and only
- * when the backup actually carries settings.
+ * are applied after the row transaction commits, and only when this device was a fresh install — no library
+ * entries and no history — at the moment `import` was called, and only when the backup carries a settings record
+ * with a non-blank language. Because they run afterwards, the rows are already merged when a settings setter is
+ * called: if one throws, the merge stays committed and the exception propagates out of [import] to the caller.
  */
 class BackupManager(
     private val db: BacalahDb,
     private val settings: SettingsRepository,
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     /**
      * Reads every stored manga, library, progress and history row and the five settings into one backup text.
@@ -39,7 +46,7 @@ class BackupManager(
         )
         val data = db.transaction {
             BackupData(
-                exportedAt = Clock.System.now(),
+                exportedAt = Instant.fromEpochMilliseconds(now()),
                 manga = db.mangaQueries.selectAllManga().executeAsList().map { row ->
                     MangaRecord(
                         id = row.id,
@@ -104,6 +111,7 @@ class BackupManager(
             var added = 0
             var updated = 0
             data.library.forEach { record ->
+                if (db.mangaQueries.selectMangaById(record.mangaId).executeAsOneOrNull() == null) return@forEach
                 val local = db.libraryQueries.selectLibraryEntry(record.mangaId).executeAsOneOrNull()
                 when {
                     local == null -> {
@@ -125,6 +133,7 @@ class BackupManager(
                 }
             }
             data.progress.forEach { record ->
+                if (db.mangaQueries.selectMangaById(record.mangaId).executeAsOneOrNull() == null) return@forEach
                 val local = db.progressQueries.selectProgress(record.chapterId).executeAsOneOrNull()
                 when {
                     local == null -> db.progressQueries.upsertProgress(
@@ -147,6 +156,7 @@ class BackupManager(
                 }
             }
             data.history.forEach { record ->
+                if (db.mangaQueries.selectMangaById(record.mangaId).executeAsOneOrNull() == null) return@forEach
                 val local = db.historyQueries.selectHistoryForManga(record.mangaId).executeAsOneOrNull()
                 when {
                     local == null -> db.historyQueries.upsertHistory(
@@ -168,7 +178,7 @@ class BackupManager(
             }
             ImportCounts(added = added, updated = updated)
         }
-        val settingsRecord = data.settings
+        val settingsRecord = data.settings?.takeIf { it.language.isNotBlank() }
         if (freshInstall && settingsRecord != null) apply(settingsRecord)
         return ImportReport(
             addedLibraryEntries = merged.added,
@@ -177,14 +187,20 @@ class BackupManager(
         )
     }
 
-    /** Writes every setting of [record] over the local ones; an unknown reading direction is left out. */
+    /**
+     * Writes every setting of [record] over the local ones. [record] always carries a non-blank language; its group
+     * ids are trimmed and blank ones dropped, so a file with `["", "  ", "g1"]` stores only `g1`. An unknown or
+     * null reading direction is left out, which leaves the local direction untouched.
+     */
     private suspend fun apply(record: SettingsRecord) {
-        settings.setLanguage(record.language)
+        settings.setLanguage(record.language.trim())
         settings.setShowAdultContent(record.showAdultContent)
         settings.setDataSaver(record.dataSaver)
         ReadingDirection.entries.firstOrNull { it.name == record.readingDirection }
             ?.let { settings.setReadingDirection(it) }
-        settings.setPreferredGroups(record.preferredGroups.map(::GroupId))
+        settings.setPreferredGroups(
+            record.preferredGroups.map { it.trim() }.filter { it.isNotEmpty() }.map(::GroupId),
+        )
     }
 
     private data class ImportCounts(val added: Int, val updated: Int)

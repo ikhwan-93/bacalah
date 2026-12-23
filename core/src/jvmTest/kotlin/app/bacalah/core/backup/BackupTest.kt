@@ -447,6 +447,154 @@ class BackupTest {
         assertEquals(1, BackupCodec.decode("""{"exportedAt": "2026-12-24T00:00:00Z"}""").version)
     }
 
+    @Test fun a_newer_version_is_reported_before_the_shape_is_decoded() = runTest {
+        val newer = """
+            {
+              "version": 2,
+              "exportedAt": "2026-12-24T00:00:00Z",
+              "manga": "the shape changed in version 2",
+              "somethingNew": {"nested": true}
+            }
+        """.trimIndent()
+
+        val error = assertFailsWith<IllegalArgumentException> { BackupCodec.decode(newer) }
+
+        assertFalse(error is SerializationException, "the version must be reported, not a decode failure")
+        assertContains(error.message!!, "newer")
+        assertContains(error.message!!, "2")
+        assertContains(error.message!!, "1")
+
+        val target = testDb()
+        seedManga(target, "m1")
+        val importError = assertFailsWith<IllegalArgumentException> { BackupManager(target, testSettings()).import(newer) }
+        assertFalse(importError is SerializationException, "the version must be reported, not a decode failure")
+        assertContains(importError.message!!, "2")
+        assertEquals(listOf("m1"), target.mangaQueries.selectAllManga().executeAsList().map { it.id })
+        assertEquals(0, target.libraryQueries.countLibraryEntries().executeAsOne())
+    }
+
+    @Test fun records_whose_manga_is_absent_are_skipped() = runTest {
+        val backup = BackupData(
+            version = 1,
+            exportedAt = Instant.parse("2026-12-24T00:00:00Z"),
+            manga = listOf(MangaRecord("m3", "Title m3", null, "safe", null, 30L)),
+            library = listOf(
+                LibraryRecord("m3", "READING", 100L),
+                LibraryRecord("m4", "PLAN_TO_READ", 100L),
+                LibraryRecord("ghost", "COMPLETED", 100L),
+            ),
+            progress = listOf(
+                ProgressRecord("c3", "m3", 2, false, 100L),
+                ProgressRecord("c8", "ghost", 4, true, 100L),
+            ),
+            history = listOf(
+                HistoryRecord("m3", "c3", 2, 100L),
+                HistoryRecord("ghost", "c8", 4, 100L),
+            ),
+            settings = null,
+        )
+
+        val target = testDb()
+        seedManga(target, "m4")
+        val report = BackupManager(target, testSettings()).import(BackupCodec.encode(backup))
+
+        assertEquals(2, report.addedLibraryEntries)
+        assertEquals(0, report.updatedRecords)
+        assertEquals(
+            listOf("m3", "m4"),
+            target.libraryQueries.selectAllLibraryEntries().executeAsList().map { it.mangaId }.sorted(),
+        )
+        assertNull(target.libraryQueries.selectLibraryEntry("ghost").executeAsOneOrNull())
+        assertNull(target.progressQueries.selectProgress("c8").executeAsOneOrNull())
+        assertNull(target.historyQueries.selectHistoryForManga("ghost").executeAsOneOrNull())
+        assertEquals("READING", assertNotNull(target.libraryQueries.selectLibraryEntry("m3").executeAsOneOrNull()).status)
+        assertEquals("m3", assertNotNull(target.progressQueries.selectProgress("c3").executeAsOneOrNull()).mangaId)
+        assertEquals("c3", assertNotNull(target.historyQueries.selectHistoryForManga("m3").executeAsOneOrNull()).chapterId)
+        assertNull(target.mangaQueries.selectMangaById("ghost").executeAsOneOrNull())
+        assertEquals(listOf("m3", "m4"), target.mangaQueries.selectAllManga().executeAsList().map { it.id })
+    }
+
+    @Test fun a_blank_language_leaves_the_local_settings_alone() = runTest {
+        val source = testDb()
+        seedManga(source, "m1")
+        val data = BackupCodec.decode(BackupManager(source, testSettings()).export())
+        val backupSettings = assertNotNull(data.settings)
+        val text = BackupCodec.encode(
+            data.copy(
+                settings = backupSettings.copy(
+                    language = "   ",
+                    showAdultContent = true,
+                    dataSaver = true,
+                    readingDirection = "VERTICAL",
+                    preferredGroups = listOf("g1"),
+                ),
+            ),
+        )
+
+        val target = testDb()
+        val targetSettings = testSettings()
+        targetSettings.setLanguage("en")
+        targetSettings.setShowAdultContent(false)
+        targetSettings.setDataSaver(false)
+        val report = BackupManager(target, targetSettings).import(text)
+
+        assertFalse(report.settingsApplied)
+        assertEquals("en", targetSettings.language.first())
+        assertFalse(targetSettings.showAdultContent.first())
+        assertFalse(targetSettings.dataSaver.first())
+        assertEquals(ReadingDirection.RIGHT_TO_LEFT, targetSettings.readingDirection.first())
+        assertTrue(targetSettings.preferredGroups.first().isEmpty())
+        assertEquals(1, target.mangaQueries.selectAllManga().executeAsList().size)
+    }
+
+    @Test fun a_valid_language_applies_and_blank_group_ids_are_dropped() = runTest {
+        val source = testDb()
+        seedManga(source, "m1")
+        val data = BackupCodec.decode(BackupManager(source, testSettings()).export())
+        val backupSettings = assertNotNull(data.settings)
+        val text = BackupCodec.encode(
+            data.copy(
+                settings = backupSettings.copy(
+                    language = " id ",
+                    preferredGroups = listOf("", "  ", "g1", " g2 "),
+                ),
+            ),
+        )
+
+        val target = testDb()
+        val targetSettings = testSettings()
+        val report = BackupManager(target, targetSettings).import(text)
+
+        assertTrue(report.settingsApplied)
+        assertEquals("id", targetSettings.language.first())
+        assertEquals(listOf(GroupId("g1"), GroupId("g2")), targetSettings.preferredGroups.first())
+    }
+
+    @Test fun the_encoded_text_is_pretty_printed() = runTest {
+        val source = testDb()
+        seedManga(source, "m1")
+        val text = BackupManager(source, testSettings()).export()
+
+        assertContains(text, "\n    \"version\"")
+        assertContains(text, "\n    \"manga\"")
+        assertContains(text, "\n            \"title\"")
+        assertTrue(text.endsWith("}"), "the file ends with a closing brace")
+    }
+
+    @Test fun export_stamps_the_backup_with_the_injected_clock() = runTest {
+        val source = testDb()
+        seedManga(source, "m1")
+        val epochMs = 1_700_000_000_000L
+
+        val text = BackupManager(source, testSettings(), now = { epochMs }).export()
+
+        val root = Json.parseToJsonElement(text).jsonObject
+        assertEquals(
+            Instant.fromEpochMilliseconds(epochMs),
+            Instant.parse(root.getValue("exportedAt").jsonPrimitive.content),
+        )
+    }
+
     private fun seed(db: BacalahDb) {
         db.mangaQueries.insertMangaIfAbsent("m1", "Title m1", "m1.jpg", "erotica", "VERTICAL", 10L)
         db.mangaQueries.insertMangaIfAbsent("m2", "Title m2", null, "safe", null, 20L)

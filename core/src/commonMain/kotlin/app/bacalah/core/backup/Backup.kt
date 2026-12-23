@@ -5,6 +5,9 @@ import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 
 /**
  * One manga row of the backup. Its columns are the plain values the `manga` table stores: the content rating
@@ -102,19 +105,35 @@ object BackupCodec {
     fun encode(data: BackupData): String = json.encodeToString(BackupData.serializer(), data)
 
     /**
-     * Parses [text]. Malformed text throws [SerializationException]. A version that is not [SUPPORTED_VERSION]
-     * (newer than this build understands, or not a real version at all) throws [IllegalArgumentException].
+     * Parses [text]. Malformed text throws [SerializationException]. A version newer than this build understands
+     * throws [IllegalArgumentException], and the version is read from the raw JSON before the full decode so a file
+     * from a newer format whose shape changed still reports the version instead of a decode failure. A version
+     * below 1 throws [IllegalArgumentException] too.
      */
     fun decode(text: String): BackupData {
+        rejectNewerVersion(text)
         val data = json.decodeFromString(BackupData.serializer(), text)
-        if (data.version > SUPPORTED_VERSION) {
-            throw IllegalArgumentException(
-                "Backup version ${data.version} is newer than the supported version $SUPPORTED_VERSION",
-            )
-        }
         if (data.version < 1) {
             throw IllegalArgumentException("Backup version ${data.version} is not a valid version")
         }
         return data
+    }
+
+    /**
+     * Reads the `version` of the raw JSON before decoding the rest. Text that is not valid JSON, or is not an object,
+     * or carries no numeric `version`, returns quietly and lets the full decode report the problem. A numeric
+     * `version` above [SUPPORTED_VERSION] throws here, naming the version, whatever the rest of the file looks like.
+     */
+    private fun rejectNewerVersion(text: String) {
+        val root = Json.parseToJsonElement(text) as? JsonObject ?: return
+        val version = (root["version"] as? JsonPrimitive)
+            ?.takeUnless { it.isString }
+            ?.intOrNull
+            ?: return
+        if (version > SUPPORTED_VERSION) {
+            throw IllegalArgumentException(
+                "Backup version $version is newer than the supported version $SUPPORTED_VERSION",
+            )
+        }
     }
 }
