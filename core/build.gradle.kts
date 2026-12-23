@@ -26,6 +26,7 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.multiplatform.settings.test)
             implementation(libs.ktor.client.mock)
             implementation(libs.okio.fakefilesystem)
         }
