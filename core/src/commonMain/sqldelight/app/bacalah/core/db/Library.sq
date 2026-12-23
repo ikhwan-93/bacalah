@@ -1,0 +1,25 @@
+CREATE TABLE libraryEntry (
+    mangaId TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL
+);
+
+selectLibraryEntries:
+SELECT manga.id, manga.title, manga.coverFileName, manga.contentRating, manga.readingDirection, manga.addedAt,
+       libraryEntry.status, libraryEntry.updatedAt
+FROM libraryEntry
+JOIN manga ON manga.id = libraryEntry.mangaId
+ORDER BY libraryEntry.updatedAt DESC;
+
+selectLibraryEntry:
+SELECT * FROM libraryEntry WHERE mangaId = ?;
+
+upsertLibraryEntry:
+INSERT OR REPLACE INTO libraryEntry(mangaId, status, updatedAt)
+VALUES (?, ?, ?);
+
+updateLibraryStatus:
+UPDATE libraryEntry SET status = ?, updatedAt = ? WHERE mangaId = ?;
+
+deleteLibraryEntry:
+DELETE FROM libraryEntry WHERE mangaId = ?;

@@ -1,0 +1,23 @@
+CREATE TABLE readingProgress (
+    chapterId TEXT PRIMARY KEY,
+    mangaId TEXT NOT NULL,
+    page INTEGER NOT NULL,
+    completed INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+);
+
+upsertProgress:
+INSERT OR REPLACE INTO readingProgress(chapterId, mangaId, page, completed, updatedAt)
+VALUES (?, ?, ?, ?, ?);
+
+selectProgress:
+SELECT * FROM readingProgress WHERE chapterId = ?;
+
+selectProgressByManga:
+SELECT * FROM readingProgress WHERE mangaId = ? ORDER BY updatedAt DESC;
+
+selectLastRead:
+SELECT * FROM readingProgress WHERE mangaId = ? ORDER BY updatedAt DESC LIMIT 1;
+
+deleteProgress:
+DELETE FROM readingProgress WHERE chapterId = ?;

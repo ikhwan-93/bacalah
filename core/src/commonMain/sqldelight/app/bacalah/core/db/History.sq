@@ -1,0 +1,19 @@
+CREATE TABLE history (
+    mangaId TEXT PRIMARY KEY,
+    chapterId TEXT NOT NULL,
+    page INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+);
+
+upsertHistory:
+INSERT OR REPLACE INTO history(mangaId, chapterId, page, updatedAt)
+VALUES (?, ?, ?, ?);
+
+selectHistory:
+SELECT * FROM history ORDER BY updatedAt DESC;
+
+selectHistoryForManga:
+SELECT * FROM history WHERE mangaId = ?;
+
+deleteHistory:
+DELETE FROM history WHERE mangaId = ?;

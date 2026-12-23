@@ -1,0 +1,27 @@
+CREATE TABLE chapter (
+    id TEXT PRIMARY KEY,
+    mangaId TEXT NOT NULL,
+    volume TEXT,
+    number TEXT,
+    title TEXT,
+    language TEXT NOT NULL,
+    pages INTEGER NOT NULL,
+    publishAt INTEGER NOT NULL,
+    externalUrl TEXT,
+    unavailable INTEGER NOT NULL,
+    groups TEXT NOT NULL,
+    chapterIndex INTEGER NOT NULL
+);
+
+upsertChapter:
+INSERT OR REPLACE INTO chapter(id, mangaId, volume, number, title, language, pages, publishAt, externalUrl, unavailable, groups, chapterIndex)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectChapterById:
+SELECT * FROM chapter WHERE id = ?;
+
+selectChaptersByManga:
+SELECT * FROM chapter WHERE mangaId = ? ORDER BY chapterIndex ASC;
+
+deleteChaptersByManga:
+DELETE FROM chapter WHERE mangaId = ?;

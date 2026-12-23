@@ -1,0 +1,22 @@
+CREATE TABLE download (
+    chapterId TEXT PRIMARY KEY,
+    mangaId TEXT NOT NULL,
+    state TEXT NOT NULL,
+    pagesTotal INTEGER NOT NULL,
+    pagesDone INTEGER NOT NULL,
+    pageFiles TEXT,
+    updatedAt INTEGER NOT NULL
+);
+
+upsertDownload:
+INSERT OR REPLACE INTO download(chapterId, mangaId, state, pagesTotal, pagesDone, pageFiles, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+selectDownload:
+SELECT * FROM download WHERE chapterId = ?;
+
+selectDownloads:
+SELECT * FROM download ORDER BY updatedAt ASC;
+
+deleteDownload:
+DELETE FROM download WHERE chapterId = ?;

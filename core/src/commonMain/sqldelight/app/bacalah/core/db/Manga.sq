@@ -1,0 +1,21 @@
+CREATE TABLE manga (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    coverFileName TEXT,
+    contentRating TEXT NOT NULL,
+    readingDirection TEXT,
+    addedAt INTEGER NOT NULL
+);
+
+upsertManga:
+INSERT OR REPLACE INTO manga(id, title, coverFileName, contentRating, readingDirection, addedAt)
+VALUES (?, ?, ?, ?, ?, ?);
+
+selectMangaById:
+SELECT * FROM manga WHERE id = ?;
+
+deleteManga:
+DELETE FROM manga WHERE id = ?;
+
+setReadingDirection:
+UPDATE manga SET readingDirection = ? WHERE id = ?;
