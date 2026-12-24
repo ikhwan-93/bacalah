@@ -34,7 +34,9 @@ data class Manga(
     val updatedAt: Instant,
 ) {
     val coverUrl: String?
-        get() = coverFileName?.let { "https://uploads.mangadex.org/covers/${id.value}/$it.256.jpg" }
+        get() = coverUrl(256)
+
+    fun coverUrl(size: Int): String? = coverFileName?.let { "https://uploads.mangadex.org/covers/${id.value}/$it.$size.jpg" }
 }
 
 data class MangaPage(val items: List<Manga>, val offset: Int, val total: Int) {
