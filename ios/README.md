@@ -21,9 +21,17 @@ The `Build Core framework` pre-build script runs
 CI builds the unsigned `Bacalah-0.1.0-unsigned.ipa` in the `ios-app` job of
 `.github/workflows/build.yml` and uploads it as the `bacalah-ios-ipa` artifact.
 
-## SKIE
+## Decision: flows cross through a hand-written bridge, not SKIE
 
-The first CI run with SKIE 0.10.16 decides whether it supports Kotlin 2.5.0; the outcome is recorded below.
+On 2026-12-24 the `ios-app` CI run with SKIE `0.10.16` failed with
+`SKIE 0.10.16 does not support Kotlin 2.5.0`. That was the newest SKIE release
+available, so the plugin was removed; Kotlin, AGP and Gradle stay pinned.
+
+Every flow reaches Swift through `core/src/iosMain/kotlin/app/bacalah/core/IosBridge.kt`
+(`IosListener`, `CancelHandle`, `watchOnMain`) and the typed `IosApi` facade built on it.
+Suspend functions and sealed types come from the standard Kotlin/Native framework export.
+The bridge stays even if a later SKIE release supports the toolchain. This decision is
+not revisited.
 
 ## Local checklist (CI concerns)
 

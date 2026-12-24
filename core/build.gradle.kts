@@ -3,7 +3,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.sqldelight)
-    alias(libs.plugins.skie)
 }
 
 kotlin {

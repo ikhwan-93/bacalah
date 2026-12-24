@@ -13,7 +13,6 @@ lifecycle = "2.10.0"
 activity-compose = "1.13.1"
 coil = "3.5.0"
 junit = "4.13.2"
-skie = "0.10.16"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -58,4 +57,3 @@ android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 sqldelight = { id = "app.cash.sqldelight", version.ref = "sqldelight" }
-skie = { id = "co.touchlab.skie", version.ref = "skie" }
