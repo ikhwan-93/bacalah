@@ -71,10 +71,12 @@ final class HomeModel {
         latestHasMore = false
         latestOffset = 0
         let popularReload = Task { [weak self] in
-            await self?.loadPopular(generation: popularGen)
+            guard let self else { return }
+            await self.loadPopular(generation: popularGen)
         }
         let latestReload = Task { [weak self] in
-            await self?.loadLatest(generation: latestGen)
+            guard let self else { return }
+            await self.loadLatest(generation: latestGen)
         }
         popularTask = popularReload
         latestTask = latestReload
