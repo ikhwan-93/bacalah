@@ -36,6 +36,15 @@ kotlin {
     }
 }
 
+dependencies {
+    constraints {
+        "androidMainImplementation"("com.squareup.okhttp3:okhttp") {
+            version { strictly("5.4.0") }
+            because("OkHttp 5.5.x requires compileSdk 37; core's Android target compiles against SDK 36")
+        }
+    }
+}
+
 sqldelight {
     databases { create("BacalahDatabase") { packageName = "app.bacalah.core.db" } }
 }
