@@ -1,0 +1,408 @@
+package app.bacalah.feature.reader
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.bacalah.core.data.MangaRepository
+import app.bacalah.core.data.ProgressRepository
+import app.bacalah.core.data.SettingsRepository
+import app.bacalah.core.format.Labels
+import app.bacalah.core.model.Chapter
+import app.bacalah.core.model.ChapterId
+import app.bacalah.core.model.ChapterRow
+import app.bacalah.core.model.MangaId
+import app.bacalah.core.model.ReadingDirection
+import app.bacalah.core.reader.LoadedChapter
+import app.bacalah.core.reader.ReaderRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+data class ReaderUiState(
+    val chapterId: ChapterId,
+    val loading: Boolean = true,
+    val error: String? = null,
+    val chapterUnavailable: Boolean = false,
+    val externalUrl: String? = null,
+    val isExternal: Boolean = false,
+    val chapter: Chapter? = null,
+    val pageCount: Int = 0,
+    val currentPage: Int = 0,
+    val direction: ReadingDirection = ReadingDirection.RIGHT_TO_LEFT,
+    val chromeVisible: Boolean = false,
+    val zoomed: Boolean = false,
+    val nextChapter: Chapter? = null,
+    val nextChapterId: ChapterId? = null,
+    val failedPages: Set<Int> = emptySet(),
+    val pagePaths: Map<Int, String> = emptyMap(),
+)
+
+class ReaderViewModel(
+    private val mangaId: MangaId,
+    chapterId: ChapterId,
+    private val initialPage: Int,
+    private val reader: ReaderRepository,
+    private val manga: MangaRepository,
+    private val progress: ProgressRepository,
+    private val settings: SettingsRepository,
+    private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+) : ViewModel() {
+    private val _state = MutableStateFlow(ReaderUiState(chapterId = chapterId))
+    val state: StateFlow<ReaderUiState> = _state.asStateFlow()
+
+    private var currentChapterId: ChapterId = chapterId
+    private var loadedChapter: LoadedChapter? = null
+    private var loadJob: Job? = null
+    private var chromeHideJob: Job? = null
+    private var prefetchRequested = false
+    private var switchingChapter = false
+    private val inFlightPages = mutableSetOf<Int>()
+
+    init {
+        viewModelScope.launch {
+            combine(progress.readingDirection(mangaId), settings.readingDirection) { mangaDir, globalDir ->
+                mangaDir ?: globalDir
+            }.collect { direction ->
+                _state.update { it.copy(direction = direction) }
+            }
+        }
+        start()
+    }
+
+    private fun start() {
+        loadJob?.cancel()
+        inFlightPages.clear()
+        prefetchRequested = false
+        chromeHideJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val keepDirection = _state.value.direction
+            loadedChapter = null
+            _state.update {
+                ReaderUiState(
+                    chapterId = currentChapterId,
+                    loading = true,
+                    direction = keepDirection,
+                )
+            }
+
+            val chapter = try {
+                manga.chapter(currentChapterId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Exception) {
+                _state.update { it.copy(loading = false, error = Labels.errorMessage(t)) }
+                return@launch
+            }
+
+            if (chapter == null) {
+                _state.update { it.copy(loading = false, chapterUnavailable = true) }
+                return@launch
+            }
+            if (!chapter.readable) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        chapter = chapter,
+                        isExternal = true,
+                        externalUrl = chapter.externalUrl,
+                        chapterUnavailable = chapter.externalUrl == null,
+                    )
+                }
+                return@launch
+            }
+
+            val saved = try {
+                progress.progress(currentChapterId).first()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+
+            val loaded = try {
+                reader.load(mangaId, currentChapterId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Exception) {
+                _state.update { it.copy(loading = false, error = Labels.errorMessage(t)) }
+                return@launch
+            }
+
+            if (loaded.pages.isEmpty()) {
+                _state.update { it.copy(loading = false, chapter = chapter, chapterUnavailable = true) }
+                return@launch
+            }
+
+            loadedChapter = loaded
+            val start = if (initialPage >= 0) {
+                startPage(initialPage, completed = false, pageCount = loaded.pages.size)
+            } else {
+                startPage(saved?.page, saved?.completed == true, loaded.pages.size)
+            }
+            _state.update {
+                it.copy(
+                    loading = false,
+                    error = null,
+                    chapter = loaded.chapter,
+                    pageCount = loaded.pages.size,
+                    currentPage = start,
+                    chromeVisible = false,
+                    zoomed = false,
+                    pagePaths = emptyMap(),
+                    failedPages = emptySet(),
+                    nextChapter = null,
+                    nextChapterId = null,
+                )
+            }
+            preloadAround(start)
+            launch { updateNextChapter(loaded.chapter.id) }
+        }
+    }
+
+    fun retry() {
+        start()
+    }
+
+    suspend fun loadPage(index: Int): String? {
+        val loaded = loadedChapter ?: return null
+        if (index !in loaded.pages.indices) return null
+        _state.value.pagePaths[index]?.let { return it }
+        return try {
+            val path = reader.pagePath(loaded, index)
+            if (loadedChapter === loaded) {
+                _state.update { s ->
+                    s.copy(
+                        pagePaths = s.pagePaths + (index to path),
+                        failedPages = s.failedPages - index,
+                    )
+                }
+            }
+            path
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (loadedChapter === loaded) {
+                _state.update { s -> s.copy(failedPages = s.failedPages + index) }
+            }
+            null
+        }
+    }
+
+    fun loadPageIfNeeded(index: Int) {
+        val pageCount = _state.value.pageCount
+        if (index !in 0 until pageCount) return
+        if (_state.value.pagePaths.containsKey(index)) return
+        if (!inFlightPages.add(index)) return
+        viewModelScope.launch {
+            try {
+                loadPage(index)
+            } finally {
+                inFlightPages.remove(index)
+            }
+        }
+    }
+
+    fun retryPage(index: Int) {
+        _state.update { it.copy(failedPages = it.failedPages - index) }
+        loadPageIfNeeded(index)
+    }
+
+    fun onPageSettled(index: Int) {
+        val pageCount = _state.value.pageCount
+        if (pageCount <= 0 || index !in 0..pageCount) return
+        _state.update { it.copy(currentPage = index) }
+        val pageIndex = minOf(index, pageCount - 1)
+        saveProgress(pageIndex)
+        preloadAround(pageIndex)
+        if (_state.value.chromeVisible) scheduleChromeHide()
+
+        val nextId = _state.value.nextChapterId
+        if (index >= pageCount - 3 && nextId != null && !prefetchRequested) {
+            prefetchRequested = true
+            appScope.launch {
+                try {
+                    reader.prefetchNextChapter(mangaId, nextId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Prefetch is best effort; the chapter handoff retries on demand.
+                }
+            }
+        }
+    }
+
+    fun saveProgress(index: Int) {
+        val loaded = loadedChapter ?: return
+        if (loaded.pages.isEmpty()) return
+        val safeIndex = minOf(index.coerceAtLeast(0), loaded.pages.lastIndex)
+        appScope.launch {
+            try {
+                reader.recordProgress(loaded, safeIndex)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Never crash on exit because of a failed progress write.
+            }
+        }
+    }
+
+    fun cycleDirection() {
+        val next = when (_state.value.direction) {
+            ReadingDirection.RIGHT_TO_LEFT -> ReadingDirection.LEFT_TO_RIGHT
+            ReadingDirection.LEFT_TO_RIGHT -> ReadingDirection.VERTICAL
+            ReadingDirection.VERTICAL -> ReadingDirection.RIGHT_TO_LEFT
+        }
+        _state.update { it.copy(direction = next, zoomed = false) }
+        viewModelScope.launch {
+            try {
+                progress.setReadingDirection(mangaId, next)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+        if (_state.value.chromeVisible) scheduleChromeHide()
+    }
+
+    fun setZoomed(zoomed: Boolean) {
+        if (_state.value.zoomed != zoomed) {
+            _state.update { it.copy(zoomed = zoomed) }
+        }
+    }
+
+    fun toggleChrome() {
+        if (_state.value.chromeVisible) {
+            hideChrome()
+        } else {
+            showChrome()
+        }
+    }
+
+    fun showChrome() {
+        _state.update { it.copy(chromeVisible = true) }
+        scheduleChromeHide()
+    }
+
+    fun hideChrome() {
+        chromeHideJob?.cancel()
+        _state.update { it.copy(chromeVisible = false) }
+    }
+
+    private fun scheduleChromeHide() {
+        chromeHideJob?.cancel()
+        chromeHideJob = viewModelScope.launch {
+            delay(CHROME_AUTO_HIDE_MS)
+            _state.update { it.copy(chromeVisible = false) }
+        }
+    }
+
+    private fun preloadAround(pageIndex: Int) {
+        loadPageIfNeeded(pageIndex)
+        loadPageIfNeeded(pageIndex + 1)
+        loadPageIfNeeded(pageIndex - 1)
+        loadPageIfNeeded(pageIndex + 2)
+    }
+
+    private suspend fun loadRows(): List<ChapterRow> = try {
+        withTimeoutOrNull(ROWS_TIMEOUT_MS) {
+            manga.chapters(mangaId).filter { it.isNotEmpty() }.first()
+        }.orEmpty()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private suspend fun updateNextChapter(forChapterId: ChapterId) {
+        val rows = loadRows()
+        val nextId = try {
+            reader.nextChapterId(forChapterId, rows)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        val nextChapter = nextId?.let { id ->
+            rows.firstNotNullOfOrNull { row -> row.chapters.firstOrNull { it.id == id } }
+                ?: try {
+                    manga.chapter(id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+        }
+        if (currentChapterId == forChapterId) {
+            _state.update { it.copy(nextChapterId = nextId, nextChapter = nextChapter) }
+        }
+    }
+
+    fun nextChapter() {
+        val next = _state.value.nextChapter ?: return
+        if (switchingChapter || _state.value.loading) return
+        switchingChapter = true
+        viewModelScope.launch {
+            try {
+                saveProgress(_state.value.currentPage)
+                val loaded = reader.load(mangaId, next.id)
+                if (loaded.pages.isEmpty()) return@launch
+                loadedChapter = loaded
+                currentChapterId = next.id
+                prefetchRequested = false
+                inFlightPages.clear()
+                chromeHideJob?.cancel()
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = null,
+                        chapterUnavailable = false,
+                        isExternal = false,
+                        externalUrl = null,
+                        chapter = loaded.chapter,
+                        chapterId = next.id,
+                        pageCount = loaded.pages.size,
+                        currentPage = 0,
+                        chromeVisible = false,
+                        zoomed = false,
+                        pagePaths = emptyMap(),
+                        failedPages = emptySet(),
+                        nextChapter = null,
+                        nextChapterId = null,
+                    )
+                }
+                preloadAround(0)
+                launch { updateNextChapter(next.id) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Exception) {
+                _state.update { it.copy(error = Labels.errorMessage(t)) }
+            } finally {
+                switchingChapter = false
+            }
+        }
+    }
+
+    override fun onCleared() {
+        chromeHideJob?.cancel()
+        loadJob?.cancel()
+        appScope.cancel()
+        super.onCleared()
+    }
+
+    private companion object {
+        const val CHROME_AUTO_HIDE_MS = 3_000L
+        const val ROWS_TIMEOUT_MS = 8_000L
+    }
+}

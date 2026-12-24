@@ -55,10 +55,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.bacalah.core.AppContainer
+import app.bacalah.core.model.ChapterId
 import app.bacalah.core.model.MangaId
 import app.bacalah.feature.details.DetailsScreen
 import app.bacalah.feature.home.HomeScreen
 import app.bacalah.feature.library.LibraryScreen
+import app.bacalah.feature.reader.ReaderScreen
 import app.bacalah.feature.search.SearchScreen
 import app.bacalah.navigation.DetailsRoute
 import app.bacalah.navigation.HomeRoute
@@ -231,10 +233,13 @@ fun BacalahApp(container: AppContainer) {
                         }
                     }
                     composable<ReaderRoute> { entry ->
-                        ReaderScreenPlaceholder(
-                            route = entry.toRoute<ReaderRoute>(),
-                            animatedVisibilityScope = this,
-                            modifier = Modifier.padding(innerPadding),
+                        val route = entry.toRoute<ReaderRoute>()
+                        ReaderScreen(
+                            container = container,
+                            mangaId = MangaId(route.mangaId),
+                            chapterId = ChapterId(route.chapterId),
+                            initialPage = route.page,
+                            onBack = { navController.popBackStack() },
                         )
                     }
                 }
@@ -312,13 +317,6 @@ fun SettingsScreenPlaceholder(
     animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
 ) = ScreenPlaceholder("Settings", "Settings placeholder", modifier)
-
-@Composable
-fun ReaderScreenPlaceholder(
-    route: ReaderRoute,
-    animatedVisibilityScope: AnimatedVisibilityScope,
-    modifier: Modifier = Modifier,
-) = ScreenPlaceholder("Reader", "Chapter ${route.chapterId}", modifier)
 
 @Composable
 private fun ScreenPlaceholder(
