@@ -124,6 +124,13 @@ final class SearchModel {
             resetToIdle()
             return
         }
+        // Drop any in-flight old-query response immediately so it cannot publish during the 350 ms window.
+        // Keep skeletons up (`loading = true` when no results yet) and existing results visible otherwise.
+        searchTask?.cancel()
+        generation += 1
+        loading = results.isEmpty
+        loadingMore = false
+        pagingError = nil
         debounceTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled, let self else { return }
@@ -248,6 +255,8 @@ final class SearchModel {
         searchTask?.cancel()
         generation += 1
         let gen = generation
+        loading = true
+        loadingMore = false
         searchTask = Task { [weak self] in
             await self?.runSearch(reset: true, generation: gen)
         }
@@ -256,8 +265,11 @@ final class SearchModel {
     private func runSearch(reset: Bool, generation myGeneration: Int) async {
         let requestedOffset: Int32
         if reset {
-            results = []
-            total = 0
+            // Non-policy refreshes keep already-displayed results on screen (2 dp refresh line, no skeletons).
+            // Policy changes and idle resets clear `results` before calling here, so they show skeletons instead.
+            if results.isEmpty {
+                total = 0
+            }
             error = nil
             pagingError = nil
             nextOffset = 0
@@ -287,7 +299,11 @@ final class SearchModel {
         loadingMore = false
 
         if let page = result?.value {
-            results = dedupe(page.items, excluding: results)
+            if reset {
+                results = dedupe(page.items, excluding: [])
+            } else {
+                results = results + dedupe(page.items, excluding: results)
+            }
             nextOffset = page.offset + Int32(page.items.count)
             hasMore = nextOffset < page.total
             total = Int(page.total)
@@ -296,6 +312,9 @@ final class SearchModel {
         } else {
             let message = result?.error ?? "Something went wrong. Try again."
             if reset && results.isEmpty {
+                error = message
+            } else if reset {
+                // Refresh failure with results on screen: keep results and show an inline strip above them.
                 error = message
             } else {
                 pagingError = message

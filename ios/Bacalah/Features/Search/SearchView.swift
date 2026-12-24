@@ -78,7 +78,7 @@ struct SearchView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 18))
                             .foregroundStyle(BacalahColor.textSecondary)
-                            .frame(width: 44, height: 48)
+                            .frame(width: 48, height: 48)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -175,6 +175,11 @@ struct SearchView: View {
                 .foregroundStyle(BacalahColor.textSecondary)
                 .padding(.horizontal, 20)
                 .accessibilityAddTraits(.isHeader)
+
+            if let refreshError = model.error {
+                ErrorStrip(message: refreshError, onRetry: { model.retry() })
+                    .padding(.horizontal, 20)
+            }
 
             ForEach(Array(model.results.enumerated()), id: \.element.id) { index, item in
                 resultRow(item)
