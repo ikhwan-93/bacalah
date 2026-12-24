@@ -669,6 +669,7 @@ struct ReaderView: View {
         VStack {
             Text(IosFormat.shared.chapterHeading(volume: model.chapter?.volume, number: model.chapter?.number, title: model.chapter?.title))
                 .font(BacalahFont.body)
+                .lineLimit(2)
                 .foregroundStyle(BacalahColor.textPrimary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 16)

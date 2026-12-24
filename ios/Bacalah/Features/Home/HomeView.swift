@@ -54,7 +54,7 @@ struct HomeView: View {
                 .foregroundStyle(BacalahColor.ember)
                 .accessibilityHidden(true)
             Text("Bacalah")
-                .font(BacalahFont.title)
+                .font(Font.custom("Manrope-ExtraBold", size: 22, relativeTo: .title2))
                 .foregroundStyle(BacalahColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)

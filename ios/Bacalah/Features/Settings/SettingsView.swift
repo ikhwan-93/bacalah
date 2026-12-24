@@ -61,8 +61,10 @@ struct SettingsView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .task { model.start() }
-        .onAppear {
-            Task { await model.refreshStorage() }
+        .onChange(of: router.selectedTab) { _, newTab in
+            if newTab == .settings {
+                Task { await model.refreshStorage() }
+            }
         }
         .sheet(isPresented: $model.languageSheetOpen) {
             LanguageSheet(model: model)
@@ -308,7 +310,7 @@ struct SettingsView: View {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(enabled ? tint : BacalahColor.textTertiary)
-                .frame(width: 44, height: 48)
+                .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
