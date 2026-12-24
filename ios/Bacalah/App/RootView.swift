@@ -51,7 +51,7 @@ struct RootView: View {
         switch route {
         case .details(let mangaId):
             DetailsView(api: core.api, router: router, mangaId: mangaId)
-                .navigationTransition(.zoom(sourceID: "cover-\(mangaId)", in: zoom))
+                .navigationTransition(.zoom(sourceID: router.coverTransitionID, in: zoom))
         case .downloads:
             DownloadsView(api: core.api)
         }

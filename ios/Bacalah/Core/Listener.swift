@@ -6,13 +6,14 @@ import Core
 /// Bridge payloads and the listener that fits each one:
 /// - Bridge classes (`IosProgressState`, `IosDirectionState`, `ContentPolicy`, `IosManga`, …):
 ///   `Listener<IosProgressState> { state in ... }`
-/// - Lists of bridge objects (`[IosManga]`, `[IosContinueReading]`, `[IosChapterRow]`, `[IosLibraryEntry]`,
+/// - Lists of bridge objects (`[IosManga]`, `[IosContinue]`, `[IosChapterRow]`, `[IosLibraryEntry]`,
 ///   `[IosDownload]`, `[IosPreferredGroup]`):
-///   `FlowListener { (items: [IosContinueReading]) in ... }`
+///   `ArrayListener<IosContinue> { items in ... }`
 /// - Booleans (`libraryContains`, `showAdultContent`, `dataSaver`):
-///   `FlowListener<NSNumber>.bool { isOn in ... }`
+///   `FlowListeners.bool { isOn in ... }`
 /// - Strings (`language`):
-///   `FlowListener<NSNumber>.string { code in ... }`
+///   `FlowListeners.string { code in ... }`
+/// - Anything else: `RawListener { value in ... }`
 class Listener<T: AnyObject>: NSObject, IosListener {
     private let handler: (T) -> Void
 

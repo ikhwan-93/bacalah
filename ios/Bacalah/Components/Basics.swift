@@ -62,8 +62,15 @@ struct CoverImage: View {
                 return
             }
             do {
-                let (data, _) = try await URLSession.shared.data(from: parsed)
+                // URLSession does not throw on non-2xx responses; treat any non-2xx status as a failed cover
+                // explicitly so an error body can never be shown as an image.
+                let (data, response) = try await URLSession.shared.data(from: parsed)
                 guard !Task.isCancelled else { return }
+                let status = (response as? HTTPURLResponse)?.statusCode
+                if let status, !(200..<300).contains(status) {
+                    phase = .failed
+                    return
+                }
                 if let decoded = UIImage(data: data) {
                     phase = .loaded(decoded)
                 } else {

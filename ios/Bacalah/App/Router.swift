@@ -30,6 +30,15 @@ final class Router {
     var searchPath: [Route] = []
     var settingsPath: [Route] = []
     var reader: ReaderTarget?
+    /// The matched-transition source ID of the cover that opened the top details screen. Cover surfaces register
+    /// unique IDs (`cover-trending-<id>`, `cover-latest-<id>`, `cover-search-<id>`, `cover-library-<id>`) so the same
+    /// manga can appear on several surfaces without duplicate transition IDs colliding.
+    var coverTransitionID: String = "cover-latest-"
+
+    /// Builds the unique matched-transition source ID for a cover on a given surface.
+    static func coverTransitionID(surface: String, mangaId: String) -> String {
+        "cover-\(surface)-\(mangaId)"
+    }
 
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
         if let raw = environment["BACALAH_START_TAB"]?.lowercased() {
@@ -44,7 +53,13 @@ final class Router {
     }
 
     /// Pushes Manga details inside the current tab's stack.
-    func openDetails(_ mangaId: String) {
+    ///
+    /// - Parameters:
+    ///   - mangaId: the MangaDex manga id.
+    ///   - transitionID: the matched-transition source ID of the tapped cover (see `coverTransitionID(surface:mangaId:)`).
+    ///     Defaults to the latest-cover ID so existing call sites stay valid.
+    func openDetails(_ mangaId: String, transitionID: String? = nil) {
+        coverTransitionID = transitionID ?? Router.coverTransitionID(surface: "latest", mangaId: mangaId)
         path.append(.details(mangaId))
     }
 

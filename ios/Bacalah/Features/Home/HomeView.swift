@@ -210,7 +210,10 @@ struct HomeView: View {
 
     private func trendingCard(_ manga: IosManga) -> some View {
         HeroCard(manga: manga, zoom: zoom) {
-            router.openDetails(manga.id)
+            router.openDetails(
+                manga.id,
+                transitionID: Router.coverTransitionID(surface: "trending", mangaId: manga.id)
+            )
         }
         .containerRelativeFrame(.horizontal) { length, _ in
             max(length - 76, 200)
@@ -281,12 +284,18 @@ struct HomeView: View {
 
     private func latestRow(_ item: IosLatestUpdate) -> some View {
         Button {
-            router.openDetails(item.manga.id)
+            router.openDetails(
+                item.manga.id,
+                transitionID: Router.coverTransitionID(surface: "latest", mangaId: item.manga.id)
+            )
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 CoverImage(url: item.manga.coverUrl, radius: 10)
                     .frame(width: 56, height: 80)
-                    .matchedTransitionSource(id: "cover-\(item.manga.id)", in: zoom)
+                    .matchedTransitionSource(
+                        id: Router.coverTransitionID(surface: "latest", mangaId: item.manga.id),
+                        in: zoom
+                    )
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.manga.title)
                         .font(BacalahFont.headline)
@@ -371,7 +380,10 @@ private struct HeroCard: View {
             ZStack(alignment: .bottomLeading) {
                 CoverImage(url: manga.coverUrlLarge, radius: 24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .matchedTransitionSource(id: "cover-\(manga.id)", in: zoom)
+                    .matchedTransitionSource(
+                        id: Router.coverTransitionID(surface: "trending", mangaId: manga.id),
+                        in: zoom
+                    )
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0),
