@@ -42,7 +42,6 @@ kotlin {
             isStatic = true
         }
     }
-    }
 }
 
 dependencies {
