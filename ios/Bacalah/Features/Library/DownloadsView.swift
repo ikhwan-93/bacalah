@@ -19,6 +19,7 @@ struct DownloadsView: View {
         }
         .navigationTitle("Downloads")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .tint(BacalahColor.ember)
     }
 }
@@ -127,6 +128,8 @@ struct DownloadsListView: View {
         } else if state == DownloadState.paused {
             Button { model.resume(chapterId: chapterId) } label: { Label("Resume", systemImage: "play.fill") }
                 .tint(BacalahColor.ember)
+            Button { model.cancel(chapterId: chapterId) } label: { Label("Cancel", systemImage: "xmark") }
+                .tint(BacalahColor.textSecondary)
         } else if state == DownloadState.failed {
             Button { model.resume(chapterId: chapterId) } label: { Label("Retry", systemImage: "arrow.clockwise") }
                 .tint(BacalahColor.ember)
@@ -204,7 +207,7 @@ private struct DownloadRowCard: View {
                 Text("Failed · Retry")
                     .font(BacalahFont.caption)
                     .foregroundStyle(BacalahColor.ember)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 48)
             }
             .buttonStyle(PressScaleStyle())
         } else {

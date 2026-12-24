@@ -234,7 +234,7 @@ private struct LibraryCard: View {
                     .foregroundStyle(BacalahColor.textPrimary)
                     .frame(width: 30, height: 30)
                     .background(BacalahColor.ink950.opacity(0.85), in: Circle())
-                    .frame(width: 44, height: 44, alignment: .topTrailing)
+                    .frame(width: 48, height: 48, alignment: .topTrailing)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressScaleStyle())
