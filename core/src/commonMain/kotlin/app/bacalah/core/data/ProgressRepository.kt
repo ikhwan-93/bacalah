@@ -6,6 +6,7 @@ import app.bacalah.core.model.ContentRating
 import app.bacalah.core.model.MangaId
 import app.bacalah.core.model.ReadingDirection
 import app.cash.sqldelight.coroutines.asFlow
+import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOneOrNull
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -48,6 +49,13 @@ class ProgressRepository(
     /** The progress row for [mangaId] with the latest [ReadingProgress.updatedAt], or null when never read. */
     suspend fun lastRead(mangaId: MangaId): ReadingProgress? =
         db.progressQueries.selectLastRead(mangaId.value).executeAsOneOrNull()?.toModel()
+
+    /** Stored progress rows for [mangaId], most recently updated first. */
+    fun progressForManga(mangaId: MangaId): Flow<List<ReadingProgress>> =
+        db.progressQueries.selectProgressByManga(mangaId.value)
+            .asFlow()
+            .mapToList(Dispatchers.Default)
+            .map { rows -> rows.map { it.toModel() } }
 
     /**
      * Marks one chapter as read or unread. An existing row keeps its page; a new row starts at page 0.

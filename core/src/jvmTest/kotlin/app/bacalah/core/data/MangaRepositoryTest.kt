@@ -295,6 +295,22 @@ class MangaRepositoryTest {
         assertTrue(fake.statisticsCalls.isEmpty())
     }
 
+    @Test fun stored_manga_reads_the_local_row_without_network() = runTest {
+        val db = testDb()
+        val fake = FakeMangaDexApi()
+        val repository = MangaRepository(fake, db, testSettings())
+        val saved = manga(id = "manga-1", title = "Prisoner", coverFileName = "cover-1.png", contentRating = ContentRating.SUGGESTIVE)
+        LibraryRepository(db).add(saved)
+
+        val stored = assertNotNull(repository.storedManga(mangaId))
+
+        assertEquals("Prisoner", stored.title)
+        assertEquals("cover-1.png", stored.coverFileName)
+        assertEquals(ContentRating.SUGGESTIVE, stored.contentRating)
+        assertNull(repository.storedManga(MangaId("missing")))
+        assertTrue(fake.mangaCalls.isEmpty())
+    }
+
     private fun manga(
         id: String,
         title: String = "Prison",

@@ -83,6 +83,12 @@ class MangaRepository(
         return api.chapter(chapterId)
     }
 
+    /** The stored manga row for [id], or null when not stored locally. Never calls the network. */
+    suspend fun storedManga(id: MangaId): Manga? =
+        db.mangaQueries.selectMangaById(id.value).executeAsOneOrNull()?.let { row ->
+            storedManga(row.id, row.title, row.coverFileName, row.contentRating, row.addedAt)
+        }
+
     private fun storedRows(mangaId: MangaId): List<ChapterRow> =
         ChapterMerger.merge(
             db.chapterQueries.selectChaptersByManga(mangaId.value).executeAsList().map { it.toChapter() },
