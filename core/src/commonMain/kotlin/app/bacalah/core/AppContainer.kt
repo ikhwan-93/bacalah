@@ -49,12 +49,9 @@ class AppContainer internal constructor(
     private val api = KtorMangaDexApi(jsonClient, RequestScheduler())
     private val onlineStore = PageStore(fileSystem, onlineRoot, onlineCacheBytes)
     private val downloadStore = PageStore(fileSystem, downloadRoot, Long.MAX_VALUE)
-    private val downloader = ImageDownloader(
-        fetcher = HttpImageFetcher(imageClient),
-        store = onlineStore,
-        concurrency = 3,
-        scope = appScope,
-    )
+    private val fetcher = HttpImageFetcher(imageClient)
+    private val downloader = ImageDownloader(fetcher, onlineStore, concurrency = 3, scope = appScope)
+    private val downloadDownloader = ImageDownloader(fetcher, downloadStore, concurrency = 3, scope = appScope)
 
     val home: HomeRepository = HomeRepository(api, settings)
     val search: SearchRepository = SearchRepository(api, settings)
@@ -72,7 +69,7 @@ class AppContainer internal constructor(
         progress = progress,
         history = history,
     )
-    val downloads: DownloadRepository = DownloadRepository(api, downloader, downloadStore, database, appScope)
+    val downloads: DownloadRepository = DownloadRepository(api, downloadDownloader, downloadStore, database, appScope)
     val backup: BackupManager = BackupManager(database, settings)
 
     suspend fun onlineCacheBytes(): Long = onlineStore.totalBytes()
