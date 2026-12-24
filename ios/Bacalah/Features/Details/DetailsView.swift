@@ -258,7 +258,7 @@ struct DetailsView: View {
                         if let year = manga.year {
                             Text("· \(Int(year.int32Value))")
                         }
-                        if let ratingValue = details.average ?? details.rating {
+                        if let ratingValue = (details.average ?? details.rating)?.doubleValue {
                             Text("·")
                             Image(systemName: "star.fill")
                                 .font(.system(size: 10, weight: .semibold))
@@ -400,13 +400,14 @@ struct DetailsView: View {
         }
         .padding(.horizontal, 20)
         .background(BacalahColor.ink950)
-        .animation(BacalahMotion.spatial, value: model.tab)
     }
 
     private func tabButton(title: String, tab: DetailsTab, model: DetailsModel) -> some View {
         let selected = model.tab == tab
         return Button {
-            model.tab = tab
+            withAnimation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.spatial) {
+                model.tab = tab
+            }
         } label: {
             VStack(spacing: 8) {
                 Text(title)
@@ -556,7 +557,7 @@ struct DetailsView: View {
         let details = model.details
         return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                if let desc = details?.manga.description, !desc.isEmpty {
+                if let desc = details?.manga.description_, !desc.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionHeading("Description")
                         Text(desc)
@@ -644,7 +645,7 @@ struct DetailsView: View {
     private func ratingsSection(details: IosMangaDetails) -> some View {
         let buckets = details.distribution.sorted { $0.stars < $1.stars }
         let maxCount = buckets.map { Int($0.count) }.max() ?? 0
-        let average = details.average ?? details.rating
+        let average = (details.average ?? details.rating)?.doubleValue
         let votes = details.votes.map { Int($0.int32Value) }
         let comments = details.comments.map { Int($0.int32Value) }
 
@@ -799,6 +800,7 @@ struct DetailsView: View {
     // MARK: - Sheets
 
     private func statusSheetContent(model: DetailsModel) -> some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 4) {
             SectionHeading("Reading status")
                 .padding(.horizontal, 8)
@@ -852,9 +854,11 @@ struct DetailsView: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 20)
-        .padding(.bottom, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .presentationDetents([.medium])
+        .padding(.bottom, 32)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .scrollIndicators(.hidden)
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(BacalahColor.ink900)
     }
@@ -938,7 +942,6 @@ struct DetailsView: View {
     private func versionRow(chapter: IosChapter, model: DetailsModel) -> some View {
         let names = chapter.groups.map { $0.name }.filter { !$0.isEmpty }.joined(separator: ", ")
         let groupText = names.isEmpty ? "Unknown group" : names
-        let preferredIds = model.preferredGroupIds
 
         return VStack(alignment: .leading, spacing: 8) {
             Button {
@@ -963,28 +966,34 @@ struct DetailsView: View {
             }
             .buttonStyle(PressScaleStyle())
 
-            if let group = chapter.groups.first {
-                let isPreferred = preferredIds.contains(group.id)
+            if let groupToPrefer = chapter.groups.first(where: { $0.id != model.preferredGroups.first?.id }) {
                 Button {
-                    Task { await model.preferGroup(group) }
+                    Task { await model.preferGroup(groupToPrefer) }
                 } label: {
-                    Text(isPreferred ? "Preferred" : "Prefer this group")
+                    Text("Prefer this group")
                         .font(BacalahFont.label)
-                        .foregroundStyle(isPreferred ? BacalahColor.textTertiary : BacalahColor.ember)
+                        .foregroundStyle(BacalahColor.ember)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 48)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(isPreferred)
                 .padding(.leading, 4)
+            } else if !chapter.groups.isEmpty {
+                Text("Preferred")
+                    .font(BacalahFont.label)
+                    .foregroundStyle(BacalahColor.textTertiary)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 48)
+                    .padding(.leading, 4)
             }
         }
     }
 
     private func downloadAllSheetContent(model: DetailsModel) -> some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Download \(model.downloadableCount) chapters?")
+            Text(model.downloadableCount == 1 ? "Download 1 chapter?" : "Download \(model.downloadableCount) chapters?")
                 .font(BacalahFont.title)
                 .foregroundStyle(BacalahColor.textPrimary)
             Text("Every readable chapter that isn’t already saved will be queued for download.")
@@ -1017,9 +1026,11 @@ struct DetailsView: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 28)
-        .padding(.bottom, 20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .presentationDetents([.height(260)])
+        .padding(.bottom, 36)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .scrollIndicators(.hidden)
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(BacalahColor.ink900)
     }
