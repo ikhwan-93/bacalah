@@ -10,8 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,6 +79,7 @@ import app.bacalah.core.AppContainer
 import app.bacalah.core.AppInfo
 import app.bacalah.core.format.Labels
 import app.bacalah.core.model.ReadingDirection
+import app.bacalah.ui.components.ReadingDirectionSegments
 import app.bacalah.ui.components.SectionHeading
 import app.bacalah.ui.theme.BacalahColors
 import java.io.IOException
@@ -662,7 +660,6 @@ private fun SettingsToggleRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReadingDirectionRow(
     selected: ReadingDirection,
@@ -681,53 +678,9 @@ private fun ReadingDirectionRow(
             style = MaterialTheme.typography.titleMedium,
             color = BacalahColors.TextPrimary,
         )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            DirectionSegment(
-                label = "Right to left",
-                isSelected = selected == ReadingDirection.RIGHT_TO_LEFT,
-                onClick = { onSelect(ReadingDirection.RIGHT_TO_LEFT) },
-            )
-            DirectionSegment(
-                label = "Left to right",
-                isSelected = selected == ReadingDirection.LEFT_TO_RIGHT,
-                onClick = { onSelect(ReadingDirection.LEFT_TO_RIGHT) },
-            )
-            DirectionSegment(
-                label = "Vertical",
-                isSelected = selected == ReadingDirection.VERTICAL,
-                onClick = { onSelect(ReadingDirection.VERTICAL) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun DirectionSegment(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(if (isSelected) BacalahColors.Ember else BacalahColors.Ink800)
-            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (isSelected) BacalahColors.OnEmber else BacalahColors.TextPrimary,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        ReadingDirectionSegments(
+            selected = selected,
+            onSelect = onSelect,
         )
     }
 }

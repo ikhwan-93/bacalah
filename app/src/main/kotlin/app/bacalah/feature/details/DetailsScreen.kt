@@ -111,6 +111,7 @@ import app.bacalah.ui.LocalSharedTransitionScope
 import app.bacalah.ui.components.CoverImage
 import app.bacalah.ui.components.ErrorStrip
 import app.bacalah.ui.components.GlassSurface
+import app.bacalah.ui.components.ReadingDirectionSegments
 import app.bacalah.ui.components.SectionHeading
 import app.bacalah.ui.components.SkeletonBox
 import app.bacalah.ui.components.TagPill
@@ -118,12 +119,6 @@ import app.bacalah.ui.displayName
 import app.bacalah.ui.theme.BacalahColors
 import app.bacalah.ui.theme.LocalReducedMotion
 import app.bacalah.ui.theme.Motion
-
-private val DirectionOptions = listOf(
-    ReadingDirection.RIGHT_TO_LEFT to "Right to left",
-    ReadingDirection.LEFT_TO_RIGHT to "Left to right",
-    ReadingDirection.VERTICAL to "Vertical",
-)
 
 @OptIn(
     ExperimentalSharedTransitionApi::class,
@@ -1202,33 +1197,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailsTabItems(
 
     item(key = "direction") {
         DetailSection(title = "Reading direction") {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DirectionOptions.forEach { (value, label) ->
-                    val selected = direction == value
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) BacalahColors.Ember else BacalahColors.Ink800)
-                            .clickable { onDirectionChange(value) }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) BacalahColors.OnEmber else BacalahColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
+            ReadingDirectionSegments(
+                selected = direction,
+                onSelect = onDirectionChange,
+            )
         }
     }
 
