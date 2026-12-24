@@ -97,4 +97,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.sqldelight.sqlite.driver)
+    testImplementation(libs.multiplatform.settings)
+    testImplementation(libs.multiplatform.settings.test)
 }

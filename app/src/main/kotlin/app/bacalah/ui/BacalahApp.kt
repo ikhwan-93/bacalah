@@ -13,6 +13,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +35,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -51,6 +55,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.bacalah.core.AppContainer
+import app.bacalah.feature.home.HomeScreen
 import app.bacalah.navigation.DetailsRoute
 import app.bacalah.navigation.HomeRoute
 import app.bacalah.navigation.LibraryRoute
@@ -66,6 +71,12 @@ import app.bacalah.ui.theme.rememberReducedMotion
 val LocalSharedTransitionScope = staticCompositionLocalOf<SharedTransitionScope> {
     error("SharedTransitionLayout missing")
 }
+
+/**
+ * Shared-element key of the last tapped cover. Trending and Latest set their distinct cover keys before
+ * navigating to Details, which reads the same key for its header cover so the morph matches the tapped cover.
+ */
+val LocalCoverTransitionKey = compositionLocalOf<MutableState<String>> { mutableStateOf("cover") }
 
 private data class TopLevelTab(
     val label: String,
@@ -88,6 +99,7 @@ fun BacalahApp(container: AppContainer) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val reducedMotion = rememberReducedMotion()
+    val coverTransitionKey = remember { mutableStateOf("cover") }
     val density = LocalDensity.current
     val riseOffsetPx = with(density) { 12.dp.roundToPx() }
 
@@ -112,6 +124,7 @@ fun BacalahApp(container: AppContainer) {
         CompositionLocalProvider(
             LocalSharedTransitionScope provides this,
             LocalReducedMotion provides reducedMotion,
+            LocalCoverTransitionKey provides coverTransitionKey,
         ) {
             Scaffold(
                 containerColor = BacalahColors.Ink950,
@@ -138,10 +151,26 @@ fun BacalahApp(container: AppContainer) {
                         .background(BacalahColors.Ink950),
                 ) {
                     composable<HomeRoute> {
-                        HomeScreenPlaceholder(
-                            animatedVisibilityScope = this,
-                            modifier = Modifier.padding(innerPadding),
-                        )
+                        val homeAnimatedVisibilityScope = this
+                        Box(modifier = Modifier.padding(innerPadding)) {
+                            HomeScreen(
+                                container = container,
+                                animatedVisibilityScope = homeAnimatedVisibilityScope,
+                                onOpenManga = { mangaId ->
+                                    navController.navigate(DetailsRoute(mangaId.value))
+                                },
+                                onOpenReader = { mangaId, chapterId, page ->
+                                    navController.navigate(ReaderRoute(mangaId.value, chapterId.value, page))
+                                },
+                                onSearchClick = {
+                                    navController.navigate(SearchRoute) {
+                                        popUpTo(HomeRoute) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                            )
+                        }
                     }
                     composable<LibraryRoute> {
                         LibraryScreenPlaceholder(
@@ -244,12 +273,6 @@ private fun BacalahBottomBar(
 
 // Placeholder screens: Tasks 10-15 replace these bodies (or swap the call sites in BacalahApp) with
 // the real screens. Each receives its AnimatedVisibilityScope for shared-element transitions.
-
-@Composable
-fun HomeScreenPlaceholder(
-    animatedVisibilityScope: AnimatedVisibilityScope,
-    modifier: Modifier = Modifier,
-) = ScreenPlaceholder("Home", "Home placeholder", modifier)
 
 @Composable
 fun LibraryScreenPlaceholder(

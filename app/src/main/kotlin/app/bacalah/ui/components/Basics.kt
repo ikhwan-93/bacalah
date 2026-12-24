@@ -57,6 +57,8 @@ fun CoverImage(
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     radius: Dp = 16.dp,
+    contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
 ) {
     Box(
         modifier = modifier
@@ -87,7 +89,8 @@ fun CoverImage(
                 model = request,
                 contentDescription = contentDescription,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
+                alignment = alignment,
             )
         }
     }
