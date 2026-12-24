@@ -10,6 +10,7 @@ struct HomeView: View {
     @State private var scrolledID: String?
     @State private var nowMillis: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
     @Environment(\.zoomNamespace) private var zoom
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(api: IosApi, router: Router) {
         self.api = api
@@ -408,7 +409,7 @@ private struct HeroCard: View {
         .scrollTransition(.interactive) { content, phase in
             let scale = Self.scale(for: phase, reduceMotion: reduceMotion)
             let opacity = Self.opacity(for: phase, reduceMotion: reduceMotion)
-            content
+            return content
                 .scaleEffect(scale)
                 .opacity(opacity)
         }
