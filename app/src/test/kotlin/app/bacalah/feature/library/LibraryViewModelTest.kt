@@ -28,6 +28,7 @@ import app.bacalah.core.reader.ImageFetcher
 import app.bacalah.core.reader.PageStore
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.russhwolf.settings.MapSettings
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -59,6 +60,7 @@ class LibraryViewModelTest {
     private lateinit var downloads: DownloadRepository
     private lateinit var mangaRepo: MangaRepository
     private lateinit var workerScope: CoroutineScope
+    private var pageFetchGate: CompletableDeferred<Unit>? = null
 
     @Before
     fun setUp() {
@@ -73,7 +75,14 @@ class LibraryViewModelTest {
         val fs = FakeFileSystem()
         val store = PageStore(fs, "/downloads".toPath(), maxBytes = Long.MAX_VALUE)
         workerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val downloader = ImageDownloader(ImageFetcher { byteArrayOf(1) }, store, scope = workerScope)
+        val downloader = ImageDownloader(
+            ImageFetcher {
+                pageFetchGate?.let { gate -> gate.await() }
+                byteArrayOf(1)
+            },
+            store,
+            scope = workerScope,
+        )
         downloads = DownloadRepository(api, downloader, store, db, workerScope)
     }
 
@@ -178,8 +187,93 @@ class LibraryViewModelTest {
                     List(14) { dl(DownloadState.COMPLETED) },
             ),
         )
-        assertEquals("1 paused", downloadSummary(listOf(dl(DownloadState.PAUSED))))
-        assertEquals("1 paused · 1 failed", downloadSummary(listOf(dl(DownloadState.PAUSED), dl(DownloadState.FAILED))))
+        assertEquals("0 downloading · 0 saved", downloadSummary(listOf(dl(DownloadState.PAUSED))))
+        assertEquals("0 downloading · 0 saved", downloadSummary(listOf(dl(DownloadState.PAUSED), dl(DownloadState.FAILED))))
+    }
+
+    @Test
+    fun pauseFromQueuedAndDownloadingAndResumeFromPausedAndFailed() = runBlocking {
+        val cq = ChapterId("c-queue")
+        // Insert directly (not enqueue) so the worker is never woken and the row stays QUEUED deterministically.
+        db.downloadQueries.upsertDownload(cq.value, "m1", DownloadState.QUEUED.name, 24L, 0L, null, 1L)
+
+        val vm = LibraryViewModel(library, downloads, mangaRepo)
+        awaitTrue { vm.state.value.downloads.firstOrNull { it.download.chapterId == cq }?.download?.state == DownloadState.QUEUED }
+
+        // UI offers Pause for QUEUED: pause before worker wakes reaches PAUSED.
+        vm.pause(cq)
+        awaitTrue { vm.state.value.downloads.first { it.download.chapterId == cq }.download.state == DownloadState.PAUSED }
+
+        // Resume from PAUSED queues it again; a closed atHomeServer gate parks the worker before startDownload
+        // so the row stays QUEUED without racing page fetches.
+        val gate1 = CompletableDeferred<Unit>()
+        api.atHomeGate = gate1
+        api.atHomeFailure = IOException("offline")
+        vm.resume(cq)
+        awaitTrue { vm.state.value.downloads.first { it.download.chapterId == cq }.download.state == DownloadState.QUEUED }
+
+        // Release the gate into an offline failure so the row becomes FAILED.
+        gate1.complete(Unit)
+        awaitTrue { vm.state.value.downloads.first { it.download.chapterId == cq }.download.state == DownloadState.FAILED }
+
+        // Retry (resume) from FAILED queues it again back to QUEUED behind a fresh atHomeServer gate.
+        val gate2 = CompletableDeferred<Unit>()
+        api.atHomeGate = gate2
+        vm.resume(cq)
+        awaitTrue { vm.state.value.downloads.first { it.download.chapterId == cq }.download.state == DownloadState.QUEUED }
+
+        // Release atHomeServer with online pages and park on the page fetch gate -> row is now DOWNLOADING.
+        api.atHomeFailure = null
+        val pageGate = CompletableDeferred<Unit>()
+        pageFetchGate = pageGate
+        gate2.complete(Unit)
+        awaitTrue { vm.state.value.downloads.first { it.download.chapterId == cq }.download.state == DownloadState.DOWNLOADING }
+
+        // Pause a DOWNLOADING row reaches PAUSED.
+        vm.pause(cq)
+        awaitTrue { vm.state.value.downloads.first { it.download.chapterId == cq }.download.state == DownloadState.PAUSED }
+    }
+
+    @Test
+    fun blankStoredTitleKeepsCoverUrlAndFailureFallbacksAreRetriedOnRecovery() = runBlocking {
+        val blankManga = manga("m-blank").copy(title = "", coverFileName = "blank.jpg")
+        insertManga(blankManga)
+        db.downloadQueries.upsertDownload("c-blank", blankManga.id.value, DownloadState.COMPLETED.name, 10L, 10L, "[]", 1L)
+        db.downloadQueries.upsertDownload("c-recover", "m-later", DownloadState.FAILED.name, 12L, 4L, null, 2L)
+
+        api.chapterFailure = IOException("offline")
+        val vm = LibraryViewModel(library, downloads, mangaRepo)
+        awaitTrue { vm.state.value.downloads.size == 2 }
+
+        awaitTrue {
+            vm.state.value.downloads.firstOrNull { it.download.chapterId == ChapterId("c-blank") }?.coverUrl == blankManga.coverUrl(256)
+        }
+        val blankRow = vm.state.value.downloads.first { it.download.chapterId == ChapterId("c-blank") }
+        assertEquals("Unknown title", blankRow.title)
+        assertEquals("https://uploads.mangadex.org/covers/m-blank/blank.jpg.256.jpg", blankRow.coverUrl)
+
+        awaitTrue { vm.state.value.downloads.first { it.download.chapterId == ChapterId("c-recover") }.chapterHeading == "Chapter" }
+
+        // Connectivity recovers: a downloads flow re-emission re-resolves the uncached "Chapter" fallback.
+        api.chapterFailure = null
+        api.chapterResult = Chapter(
+            id = ChapterId("c-recover"),
+            mangaId = MangaId("m-later"),
+            volume = "2",
+            number = "5",
+            title = "Back Online",
+            language = "en",
+            pages = 12,
+            publishAt = Instant.fromEpochMilliseconds(1_700_000_000_000L),
+            externalUrl = null,
+            unavailable = false,
+            groups = emptyList(),
+        )
+        // Pausing a FAILED row re-emits downloads() without waking the download worker.
+        vm.pause(ChapterId("c-recover"))
+        awaitTrue {
+            vm.state.value.downloads.first { it.download.chapterId == ChapterId("c-recover") }.chapterHeading == "Vol. 2 · Ch. 5 — Back Online"
+        }
     }
 
     private fun insertManga(m: Manga) {
@@ -232,6 +326,11 @@ class LibraryViewModelTest {
     )
 
     private class StubApi : MangaDexApi {
+        var atHomeGate: CompletableDeferred<Unit>? = null
+        var atHomeFailure: Throwable? = IOException("offline")
+        var chapterFailure: Throwable? = IOException("offline")
+        var chapterResult: Chapter? = null
+
         override suspend fun popular(policy: ContentPolicy, offset: Int, limit: Int) = MangaPage(emptyList(), 0, 0)
         override suspend fun latestUpdates(policy: ContentPolicy, offset: Int, limit: Int) = MangaPage(emptyList(), 0, 0)
         override suspend fun latestChapters(chapterIds: List<ChapterId>, language: String, limit: Int): List<Chapter> = emptyList()
@@ -240,8 +339,18 @@ class LibraryViewModelTest {
         override suspend fun statistics(ids: List<MangaId>): Map<MangaId, MangaStatistics> = emptyMap()
         override suspend fun statistics(mangaId: MangaId) = MangaStatistics(mangaId, null, null, 0L)
         override suspend fun chapters(mangaId: MangaId, policy: ContentPolicy, offset: Int, limit: Int) = ChapterPage(emptyList(), 0, 0)
-        override suspend fun chapter(chapterId: ChapterId): Chapter? = throw IOException("offline")
-        override suspend fun atHomeServer(chapterId: ChapterId) = throw IOException("offline")
+        override suspend fun chapter(chapterId: ChapterId): Chapter? {
+            chapterFailure?.let { throw it }
+            return chapterResult
+        }
+
+        override suspend fun atHomeServer(chapterId: ChapterId): AtHomeServer {
+            val gate = atHomeGate
+            if (gate != null) gate.await()
+            atHomeFailure?.let { throw it }
+            return AtHomeServer("https://example.test", "hash", listOf("p1.jpg"), listOf("p1.jpg"))
+        }
+
         override suspend fun tags(): List<Tag> = emptyList()
     }
 }

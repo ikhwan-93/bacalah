@@ -39,18 +39,11 @@ data class LibraryUiState(
 /** Summary on the "Downloads" row above the grid. */
 fun downloadSummary(downloads: List<Download>): String {
     if (downloads.isEmpty()) return "No downloads yet"
-    val active = downloads.count {
+    val downloading = downloads.count {
         it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING
     }
     val saved = downloads.count { it.state == DownloadState.COMPLETED }
-    if (active > 0 || saved > 0) return "$active downloading · $saved saved"
-    val paused = downloads.count { it.state == DownloadState.PAUSED }
-    val failed = downloads.count { it.state == DownloadState.FAILED }
-    return when {
-        paused > 0 && failed > 0 -> "$paused paused · $failed failed"
-        paused > 0 -> "$paused paused"
-        else -> "$failed failed"
-    }
+    return "$downloading downloading · $saved saved"
 }
 
 class LibraryViewModel(
@@ -139,23 +132,24 @@ class LibraryViewModel(
         newMangaIds.forEach { mangaId ->
             pendingMangaIds += mangaId
             viewModelScope.launch {
-                val stored = try {
-                    manga.storedManga(mangaId)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
+                try {
+                    val stored = try {
+                        manga.storedManga(mangaId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    // Only cache when a stored row exists (even a blank title keeps its cover); a null row
+                    // is left uncached so a later flow emission or reopen can resolve it once stored.
+                    if (stored != null) {
+                        val pair = (stored.title.takeIf { it.isNotBlank() } ?: "Unknown title") to stored.coverUrl(256)
+                        synchronized(this@LibraryViewModel) { mangaMetaCache[mangaId] = pair }
+                        rebuildDownloads()
+                    }
+                } finally {
+                    synchronized(this@LibraryViewModel) { pendingMangaIds -= mangaId }
                 }
-                val pair = if (stored != null && stored.title.isNotBlank()) {
-                    stored.title to stored.coverUrl(256)
-                } else {
-                    "Unknown title" to null
-                }
-                synchronized(this@LibraryViewModel) {
-                    mangaMetaCache[mangaId] = pair
-                    pendingMangaIds -= mangaId
-                }
-                rebuildDownloads()
             }
         }
 
@@ -164,20 +158,24 @@ class LibraryViewModel(
         newChapterIds.forEach { chapterId ->
             pendingChapterIds += chapterId
             viewModelScope.launch {
-                val heading = try {
-                    manga.chapter(chapterId)?.let { ch ->
-                        Labels.chapterHeading(ch.volume, ch.number, ch.title)
-                    } ?: "Chapter"
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    "Chapter"
+                try {
+                    val heading = try {
+                        manga.chapter(chapterId)?.let { ch ->
+                            Labels.chapterHeading(ch.volume, ch.number, ch.title)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    // Only cache real headings; "Chapter" fallbacks stay uncached for later retry on recovery.
+                    if (heading != null) {
+                        synchronized(this@LibraryViewModel) { chapterHeadingCache[chapterId] = heading }
+                        rebuildDownloads()
+                    }
+                } finally {
+                    synchronized(this@LibraryViewModel) { pendingChapterIds -= chapterId }
                 }
-                synchronized(this@LibraryViewModel) {
-                    chapterHeadingCache[chapterId] = heading
-                    pendingChapterIds -= chapterId
-                }
-                rebuildDownloads()
             }
         }
     }

@@ -57,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +109,14 @@ fun LibraryScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val reducedMotion = LocalReducedMotion.current
     val coverTransitionKeyState = LocalCoverTransitionKey.current
+    var hasStaggered by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(state.libraryLoaded, reducedMotion) {
+        if (state.libraryLoaded && !hasStaggered) {
+            if (!reducedMotion) delay(600)
+            hasStaggered = true
+        }
+    }
 
     LaunchedEffect(initialShowDownloads) {
         if (initialShowDownloads) viewModel.showDownloads(true)
@@ -168,6 +177,7 @@ fun LibraryScreen(
                     else -> {
                         LibraryGrid(
                             entries = state.filteredEntries,
+                            hasStaggered = hasStaggered,
                             reducedMotion = reducedMotion,
                             animatedVisibilityScope = animatedVisibilityScope,
                             onOpenManga = { mangaId, key ->
@@ -292,22 +302,35 @@ private fun DownloadsEntryRow(summary: String, onClick: () -> Unit) {
 
 @Composable
 private fun LibrarySkeletonGrid() {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        repeat(3) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                repeat(2) {
-                    SkeletonBox(
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(3f / 4f),
-                        radius = 16.dp,
-                    )
-                }
+        items(count = 6, key = { "skeleton_$it" }) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SkeletonBox(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(3f / 4f),
+                    radius = 16.dp,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SkeletonBox(
+                    modifier = Modifier
+                        .fillMaxWidth(0.85f)
+                        .height(16.dp),
+                    radius = 6.dp,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                SkeletonBox(
+                    modifier = Modifier
+                        .fillMaxWidth(0.45f)
+                        .height(12.dp),
+                    radius = 6.dp,
+                )
             }
         }
     }
@@ -349,14 +372,12 @@ private fun LibraryEmptyState(onSearchClick: () -> Unit) {
 @Composable
 private fun LibraryGrid(
     entries: List<LibraryEntry>,
+    hasStaggered: Boolean,
     reducedMotion: Boolean,
     animatedVisibilityScope: AnimatedVisibilityScope,
     onOpenManga: (MangaId, String) -> Unit,
     onStatusSheet: (MangaId) -> Unit,
 ) {
-    var staggerWindowOpen by remember { mutableStateOf(!reducedMotion) }
-    LaunchedEffect(Unit) { staggerWindowOpen = false }
-
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -371,7 +392,7 @@ private fun LibraryGrid(
             LibraryCard(
                 entry = entry,
                 index = index,
-                animateInitial = index < 8 && staggerWindowOpen && !reducedMotion,
+                animateInitial = index < 8 && !hasStaggered && !reducedMotion,
                 reducedMotion = reducedMotion,
                 animatedVisibilityScope = animatedVisibilityScope,
                 onOpenManga = onOpenManga,
@@ -606,6 +627,7 @@ private fun DownloadRowCard(
                 if (download.state == DownloadState.FAILED) {
                     Box(
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(role = Role.Button, onClick = onResume),
                         contentAlignment = Alignment.CenterStart,
@@ -614,9 +636,6 @@ private fun DownloadRowCard(
                             text = stateLabel,
                             style = MaterialTheme.typography.bodySmall,
                             color = stateColor,
-                            modifier = Modifier
-                                .heightIn(min = 32.dp)
-                                .padding(vertical = 4.dp),
                         )
                     }
                 } else {
