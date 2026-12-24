@@ -151,12 +151,10 @@ struct DetailsView: View {
 
                 GlassSurface(cornerRadius: 24) {
                     Button {
-                        Task {
-                            if model.inLibrary {
-                                await model.removeFromLibrary()
-                            } else {
-                                await model.addToLibrary()
-                            }
+                        if model.inLibrary {
+                            model.statusSheetOpen = true
+                        } else {
+                            Task { await model.addToLibrary() }
                         }
                     } label: {
                         Image(systemName: model.inLibrary ? "bookmark.fill" : "bookmark")
@@ -166,7 +164,7 @@ struct DetailsView: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(model.inLibrary ? "Remove from library" : "Add to library")
+                    .accessibilityLabel(model.inLibrary ? "Library status" : "Add to library")
                 }
             }
         }
@@ -898,32 +896,34 @@ struct DetailsView: View {
                         }
                         .buttonStyle(PressScaleStyle())
 
-                        if let completedDownload {
-                            Button {
-                                let id = completedDownload.id
-                                model.chapterSheet = nil
-                                Task { await model.deleteDownload(chapterId: id) }
-                            } label: {
-                                actionRowLabel(title: "Delete download", icon: "trash", tint: BacalahColor.emberBright)
+                        if chosen.readable {
+                            if let completedDownload {
+                                Button {
+                                    let id = completedDownload.id
+                                    model.chapterSheet = nil
+                                    Task { await model.deleteDownload(chapterId: id) }
+                                } label: {
+                                    actionRowLabel(title: "Delete download", icon: "trash", tint: BacalahColor.emberBright)
+                                }
+                                .buttonStyle(PressScaleStyle())
+                            } else if let activeDownload {
+                                Button {
+                                    let id = activeDownload.id
+                                    model.chapterSheet = nil
+                                    Task { await model.deleteDownload(chapterId: id) }
+                                } label: {
+                                    actionRowLabel(title: "Cancel download", icon: "xmark.circle", tint: BacalahColor.ember)
+                                }
+                                .buttonStyle(PressScaleStyle())
+                            } else {
+                                Button {
+                                    model.chapterSheet = nil
+                                    Task { await model.download(chapterId: chosen.id) }
+                                } label: {
+                                    actionRowLabel(title: "Download", icon: "arrow.down.circle", tint: BacalahColor.ember)
+                                }
+                                .buttonStyle(PressScaleStyle())
                             }
-                            .buttonStyle(PressScaleStyle())
-                        } else if let activeDownload {
-                            Button {
-                                let id = activeDownload.id
-                                model.chapterSheet = nil
-                                Task { await model.deleteDownload(chapterId: id) }
-                            } label: {
-                                actionRowLabel(title: "Cancel download", icon: "xmark.circle", tint: BacalahColor.ember)
-                            }
-                            .buttonStyle(PressScaleStyle())
-                        } else {
-                            Button {
-                                model.chapterSheet = nil
-                                Task { await model.download(chapterId: chosen.id) }
-                            } label: {
-                                actionRowLabel(title: "Download", icon: "arrow.down.circle", tint: BacalahColor.ember)
-                            }
-                            .buttonStyle(PressScaleStyle())
                         }
                     }
                     .padding(.top, 8)

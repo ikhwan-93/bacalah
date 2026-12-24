@@ -47,65 +47,59 @@ func pickChapter(_ row: IosChapterRow, preferredGroups: [String]) -> IosChapter?
     return best
 }
 
-/// Resolves the header CTA from merged rows, progress and preferred group order.
-/// Precedence: all chosen completed -> Read again; empty progress -> Start; newest progress row -> Continue next
-/// (or Read again when finished and nothing follows). Ties on `updatedAtMillis` break deterministically by row order.
+/// Resolves the header CTA from merged rows, progress and preferred group order, mirroring Android `detailsAction`.
+/// Precedence: all chosen completed -> Read again; newest unfinished progress row -> Continue that chosen chapter;
+/// otherwise Continue the next chosen row after the newest progress row (or Start / Read again when none).
 func detailsAction(
     rows: [IosChapterRow],
     progress: [String: IosProgress],
     preferredGroups: [String]
 ) -> DetailsAction {
-    var selected: [(row: IosChapterRow, chapter: IosChapter)] = []
-    for row in rows {
-        if let chosen = pickChapter(row, preferredGroups: preferredGroups) {
-            selected.append((row: row, chapter: chosen))
-        }
-    }
-    guard let first = selected.first else { return .unavailable }
-
-    if selected.allSatisfy({ progress[$0.chapter.id]?.completed == true }) {
-        return .readAgain(chapterId: first.chapter.id)
-    }
-
-    if progress.isEmpty {
-        return .start(chapterId: first.chapter.id, number: first.chapter.number)
-    }
-
-    var chapterRowIndex: [String: Int] = [:]
+    var chosenRows: [(index: Int, row: IosChapterRow, chosen: IosChapter)] = []
     for (index, row) in rows.enumerated() {
-        for chapter in row.chapters where chapterRowIndex[chapter.id] == nil {
-            chapterRowIndex[chapter.id] = index
+        if let chosen = pickChapter(row, preferredGroups: preferredGroups) {
+            chosenRows.append((index: index, row: row, chosen: chosen))
         }
     }
+    guard let first = chosenRows.first else { return .unavailable }
 
-    let sortedProgress = progress.values.sorted { lhs, rhs in
-        if lhs.updatedAtMillis != rhs.updatedAtMillis {
-            return lhs.updatedAtMillis > rhs.updatedAtMillis
+    if chosenRows.allSatisfy({ progress[$0.chosen.id]?.completed == true }) {
+        return .readAgain(chapterId: first.chosen.id)
+    }
+
+    var mapped: [(rowIndex: Int, chosen: IosChapter, progress: IosProgress)] = []
+    for item in progress.values {
+        guard let rowIndex = rows.firstIndex(where: { row in
+            row.chapters.contains { $0.id == item.chapterId }
+        }), let chosen = pickChapter(rows[rowIndex], preferredGroups: preferredGroups) else {
+            continue
         }
-        let lhsIndex = chapterRowIndex[lhs.chapterId] ?? Int.max
-        let rhsIndex = chapterRowIndex[rhs.chapterId] ?? Int.max
-        if lhsIndex != rhsIndex { return lhsIndex < rhsIndex }
-        return lhs.chapterId < rhs.chapterId
+        mapped.append((rowIndex: rowIndex, chosen: chosen, progress: item))
     }
 
-    guard let last = sortedProgress.first,
-          let lastIndex = selected.firstIndex(where: { pair in
-              pair.row.chapters.contains { $0.id == last.chapterId }
-          }) else {
-        return .start(chapterId: first.chapter.id, number: first.chapter.number)
+    let sortedMapped = mapped.sorted { lhs, rhs in
+        if lhs.progress.updatedAtMillis != rhs.progress.updatedAtMillis {
+            return lhs.progress.updatedAtMillis > rhs.progress.updatedAtMillis
+        }
+        if lhs.rowIndex != rhs.rowIndex { return lhs.rowIndex < rhs.rowIndex }
+        return lhs.progress.chapterId < rhs.progress.chapterId
     }
 
-    let current = selected[lastIndex].chapter
-    if !last.completed {
-        return .continueReading(chapterId: current.id, number: current.number, page: Int(last.page))
+    if let unfinished = sortedMapped.first(where: { !$0.progress.completed }) {
+        return .continueReading(
+            chapterId: unfinished.chosen.id,
+            number: rows[unfinished.rowIndex].number,
+            page: Int(unfinished.progress.page)
+        )
     }
 
-    if lastIndex + 1 < selected.count {
-        let next = selected[lastIndex + 1].chapter
-        return .continueReading(chapterId: next.id, number: next.number, page: 0)
+    guard let lastCompleted = sortedMapped.first else {
+        return .start(chapterId: first.chosen.id, number: first.row.number)
     }
-
-    return .readAgain(chapterId: first.chapter.id)
+    guard let next = chosenRows.first(where: { $0.index > lastCompleted.rowIndex }) else {
+        return .readAgain(chapterId: first.chosen.id)
+    }
+    return .continueReading(chapterId: next.chosen.id, number: next.row.number, page: 0)
 }
 
 /// Content rating display labels (SPEC / Android labels).

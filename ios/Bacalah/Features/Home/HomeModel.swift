@@ -16,20 +16,29 @@ final class HomeModel {
     var latestLoading = true
     var latestLoadingMore = false
     var latestError: String?
+    var latestPagingError: String?
     var latestHasMore = false
 
     private let api: IosApi
     private let bag = ObservationBag()
     private var hasStarted = false
+    private var policyEmissions = 0
     private var popularGeneration = 0
     private var latestGeneration = 0
     private var latestOffset: Int32 = 0
-    private var reloadTask: Task<Void, Never>?
+    private var popularTask: Task<Void, Never>?
+    private var latestTask: Task<Void, Never>?
 
     init(api: IosApi) {
         self.api = api
         bag.add(api.contentPolicy(listener: Listener<ContentPolicy> { [weak self] _ in
-            Task { @MainActor [weak self] in self?.reloadFromScratch() }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.policyEmissions += 1
+                if self.policyEmissions > 1 {
+                    await self.reloadFromScratch()
+                }
+            }
         }))
         bag.add(api.continueReading(limit: 12, listener: ArrayListener<IosContinue> { [weak self] items in
             Task { @MainActor [weak self] in self?.continueReading = items }
@@ -40,12 +49,13 @@ final class HomeModel {
     func start() async {
         guard !hasStarted else { return }
         hasStarted = true
-        reloadFromScratch()
+        await reloadFromScratch()
     }
 
-    /// Bumps both generations, clears both sections and reloads them. A content-policy change also lands here.
-    private func reloadFromScratch() {
-        reloadTask?.cancel()
+    /// Bumps both generations, clears both sections and reloads them concurrently. A content-policy change also lands here.
+    private func reloadFromScratch() async {
+        popularTask?.cancel()
+        latestTask?.cancel()
         popularGeneration += 1
         latestGeneration += 1
         let popularGen = popularGeneration
@@ -57,12 +67,19 @@ final class HomeModel {
         latestLoading = true
         latestLoadingMore = false
         latestError = nil
+        latestPagingError = nil
         latestHasMore = false
         latestOffset = 0
-        reloadTask = Task { [weak self] in
+        let popularReload = Task { [weak self] in
             await self?.loadPopular(generation: popularGen)
+        }
+        let latestReload = Task { [weak self] in
             await self?.loadLatest(generation: latestGen)
         }
+        popularTask = popularReload
+        latestTask = latestReload
+        await popularReload.value
+        await latestReload.value
     }
 
     func retryPopular() async {
@@ -85,27 +102,33 @@ final class HomeModel {
         latestLoading = true
         latestLoadingMore = false
         latestError = nil
+        latestPagingError = nil
         latestHasMore = false
         latestOffset = 0
         await loadLatest(generation: generation)
     }
 
     func loadMore() async {
+        latestPagingError = nil
         guard latestHasMore, !latestLoadingMore, !latestLoading else { return }
         let generation = latestGeneration
         let offset = latestOffset
         latestLoadingMore = true
         let result = try? await api.latestUpdates(offset: offset)
-        guard generation == latestGeneration else { return }
+        guard !Task.isCancelled, generation == latestGeneration else { return }
         latestLoadingMore = false
-        guard let result else { return }
-        if let page = result.value {
+        if let page = result?.value {
             let fresh = page.items.filter { item in !latest.contains(where: { $0.manga.id == item.manga.id }) }
             latest.append(contentsOf: fresh)
             latestOffset = page.offset + Int32(page.items.count)
             latestHasMore = latestOffset < page.total
-        } else if latest.isEmpty {
-            latestError = result.error ?? "Something went wrong. Try again."
+        } else {
+            let message = result?.error ?? "Something went wrong. Try again."
+            if latest.isEmpty {
+                latestError = message
+            } else {
+                latestPagingError = message
+            }
         }
     }
 

@@ -32,6 +32,7 @@ final class ReaderModel {
     var pageErrors: [Int: String] = [:]
     var nextChapter: IosChapter?
     var nextChapterLoaded = false
+    var nextChapterLookupFailed = false
     var nextChapterError: String?
     var isSwappingChapter = false
     var pageTurnToken = 0
@@ -142,6 +143,7 @@ final class ReaderModel {
         currentPage = 0
         nextChapter = nil
         nextChapterLoaded = false
+        nextChapterLookupFailed = false
         nextChapterError = nil
         prefetchRequested = false
         startedPage = false
@@ -228,7 +230,9 @@ final class ReaderModel {
         let result = try? await api.nextChapter(mangaId: mangaId, chapterId: targetChapterId)
         guard !Task.isCancelled, targetChapterId == chapterId, phase == .ready else { return }
         nextChapter = result?.chapter
+        nextChapterLookupFailed = result == nil || result?.error != nil
         nextChapterLoaded = true
+        requestPrefetchIfNeeded(from: currentPage)
     }
 
     // MARK: - Pages
@@ -415,6 +419,7 @@ final class ReaderModel {
         prefetchRequested = false
         nextChapter = nil
         nextChapterLoaded = false
+        nextChapterLookupFailed = false
         nextChapterError = nil
         startedPage = true
         zoomed = false

@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import Core
 
 enum CoverContentMode {
     case fill
@@ -71,7 +72,9 @@ struct CoverImage: View {
             do {
                 // URLSession does not throw on non-2xx responses; treat any non-2xx status as a failed cover
                 // explicitly so an error body can never be shown as an image.
-                let (data, response) = try await URLSession.shared.data(from: parsed)
+                var request = URLRequest(url: parsed)
+                request.setValue(AppInfo.shared.userAgent(platform: "iOS"), forHTTPHeaderField: "User-Agent")
+                let (data, response) = try await URLSession.shared.data(for: request)
                 guard !Task.isCancelled else { return }
                 let status = (response as? HTTPURLResponse)?.statusCode
                 if let status, !(200..<300).contains(status) {
@@ -247,14 +250,14 @@ struct GlassSurface<Content: View>: View {
     }
 }
 
-/// Scales a card or row to 0.98 on touch-down. Reduce Motion removes the scale.
+/// Darkens a label to 0.75 opacity on touch-down. Reduce Motion keeps full opacity.
 struct PressScaleStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
-            .animation(BacalahMotion.press, value: configuration.isPressed)
+            .opacity(configuration.isPressed && !reduceMotion ? 0.75 : 1)
+            .animation(BacalahMotion.effects, value: configuration.isPressed)
     }
 }
 

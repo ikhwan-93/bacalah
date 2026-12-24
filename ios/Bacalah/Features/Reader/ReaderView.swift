@@ -743,7 +743,7 @@ struct ReaderView: View {
                     }
                     .padding(.top, 4)
                 } else {
-                    Text("You’re up to date")
+                    Text(model.nextChapterLookupFailed ? "Couldn’t check for next chapter" : "You’re up to date")
                         .font(BacalahFont.headline)
                         .foregroundStyle(BacalahColor.textPrimary)
                     Button {

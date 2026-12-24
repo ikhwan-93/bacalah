@@ -208,7 +208,7 @@ private struct LibraryCard: View {
         ZStack(alignment: .topTrailing) {
             Button(action: openDetails) {
                 VStack(alignment: .leading, spacing: 8) {
-                    CoverImage(url: entry.manga.coverUrl, radius: 16)
+                    CoverImage(url: entry.manga.coverUrlLarge, radius: 16)
                         .aspectRatio(3.0 / 4.0, contentMode: .fit)
                         .matchedTransitionSource(id: transitionID, in: zoom)
                     Text(entry.manga.title)

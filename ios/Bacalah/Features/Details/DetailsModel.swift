@@ -139,8 +139,12 @@ final class DetailsModel {
     }
 
     func addToLibrary() async {
-        _ = try? await api.addToLibrary(mangaId: mangaId)
-        statusSheetOpen = true
+        do {
+            try await api.addToLibrary(mangaId: mangaId)
+            statusSheetOpen = true
+        } catch {
+            // Leave library membership unchanged and keep the sheet closed on failure.
+        }
     }
 
     func setStatus(_ status: ReadingStatus) async {

@@ -32,7 +32,7 @@ internal fun MangaDto.toModel(language: String): Manga {
         lastVolume = attributes.lastVolume?.takeIf { it.isNotBlank() },
         lastChapter = attributes.lastChapter?.takeIf { it.isNotBlank() },
         updatedAt = attributes.updatedAt ?: attributes.createdAt ?: Instant.fromEpochSeconds(0),
-        latestUploadedChapterId = attributes.latestUploadedChapter,
+        latestUploadedChapterId = attributes.latestUploadedChapter?.takeIf { it.isNotBlank() },
     )
 }
 

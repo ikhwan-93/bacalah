@@ -54,6 +54,12 @@ class DecodingTest {
         assertNull(manga.latestUploadedChapterId)
     }
 
+    @Test fun manga_with_blank_latest_uploaded_chapter_maps_id_to_null() {
+        val json = MANGA_JSON.replace("ec66e8e0-c7fd-4d91-af1f-359a868589c1", "")
+        val manga = MangaDexJson.decodeFromString<ApiEnvelope<MangaDto>>(json).data.toModel("en")
+        assertNull(manga.latestUploadedChapterId)
+    }
+
     @Test fun legacy_status_words_map_to_their_current_meaning() {
         fun status(word: String): PublicationStatus =
             MangaDexJson.decodeFromString<ApiEnvelope<MangaDto>>(MANGA_JSON.replace("\"ongoing\"", "\"$word\"")).data.toModel("en").status

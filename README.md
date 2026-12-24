@@ -38,7 +38,8 @@ SKIE `0.10.16` does not support the pinned Kotlin `2.5.0` toolchain, so the SKIE
 
 ## CI deliverables and installing on your phone
 
-GitHub Actions runs the `build` workflow (`.github/workflows/build.yml`) on pushes to `main` and manual dispatches. Open a run on GitHub -> **Actions** -> **build** and download the artifacts from the run summary.
+GitHub Actions runs the `build` workflow (`.github/workflows/build.yml`) on pushes (any branch), pull requests and manual dispatches (`workflow_dispatch`); installable deliverables below are produced by runs on `main`.
+Open a run on GitHub -> **Actions** -> **build** and download the artifacts from the run summary.
 
 ### Android (`android-app` job -> `bacalah-android-apk`)
 
@@ -54,4 +55,4 @@ GitHub Actions runs the `build` workflow (`.github/workflows/build.yml`) on push
   2. Open the `Bacalah-0.1.0-unsigned.ipa` file on the phone (Files app or share sheet) and choose **Open in SideStore** -> **Install** (or SideStore -> **My Apps** -> **+** and pick the `.ipa`).
   3. SideStore signs and installs Bacalah. Re-sign/refresh within 7 days if you use a free Apple ID.
 - `ios-compile` (`:core:linkIosSimulatorArm64 :core:linkIosArm64`) checks the Kotlin/Native iOS links.
-- `ios-screenshots` is a best-effort job that boots a simulator and uploads `bacalah-ios-screenshots` (`home.png`, `library.png`, `search.png`, `settings.png`); it may be skipped or cancelled by macOS runner capacity and is not a release gate.
+- iOS screenshots run in a separate manual-only workflow (`.github/workflows/ios-screenshots.yml`, `workflow_dispatch` only, never on push): best effort, not a release gate, it boots a simulator and uploads `bacalah-ios-screenshots` with the four tab screenshots (`home.png`, `library.png`, `search.png`, `settings.png`).

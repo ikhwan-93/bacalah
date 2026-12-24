@@ -66,7 +66,7 @@ final class Router {
     /// Jumps to the Library tab and pushes its Downloads screen.
     func openDownloads() {
         selectedTab = .library
-        libraryPath.append(.downloads)
+        libraryPath = [.downloads]
     }
 
     /// Presents the full-screen reader.

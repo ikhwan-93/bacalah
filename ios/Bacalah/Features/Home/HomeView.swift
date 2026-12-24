@@ -336,6 +336,11 @@ struct HomeView: View {
                 }
             }
             .padding(.horizontal, 20)
+        } else if let pagingError = model.latestPagingError, !model.latest.isEmpty {
+            ErrorStrip(message: pagingError) {
+                Task { await model.loadMore() }
+            }
+            .padding(.horizontal, 20)
         } else if model.latestLoadingMore {
             ProgressView()
                 .tint(BacalahColor.ember)
