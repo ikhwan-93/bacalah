@@ -88,6 +88,9 @@ class ReaderRepository(
         return downloader.page(source.url, source.key)
     }
 
+    /** The string form of [page], for APIs (such as image loaders) that take a string path or URL. */
+    suspend fun pagePath(loaded: LoadedChapter, index: Int): String = page(loaded, index).toString()
+
     /** Saves [index] as the page read of the chapter, completed when it is the chapter's last page. */
     suspend fun recordProgress(chapter: LoadedChapter, index: Int) {
         val loaded = chapter.chapter
