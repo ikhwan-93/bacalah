@@ -253,7 +253,7 @@ final class ReaderModel {
                 self.failedPages.remove(index)
                 self.pageErrors.removeValue(forKey: index)
                 if self.pageImages.count > 12 {
-                    let anchor = index
+                    let anchor = min(max(self.currentPage, 0), max(self.pageCount - 1, 0))
                     self.pageImages = self.pageImages.filter { abs($0.key - anchor) <= 4 }
                 }
             } else {
@@ -377,6 +377,9 @@ final class ReaderModel {
         mangaDirection = next
         direction = next
         setZoomed(false)
+        if next == ReadingDirection.vertical {
+            startPageToken += 1
+        }
         _ = try? await api.setReadingDirection(mangaId: mangaId, direction: next)
     }
 

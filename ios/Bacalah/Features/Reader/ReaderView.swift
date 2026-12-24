@@ -17,7 +17,9 @@ struct ReaderView: View {
     @State private var showPagePill = false
     @State private var pillTask: Task<Void, Never>? = nil
     @State private var verticalScrollRequest: Int? = nil
-    @State private var visibleVerticalID: Int? = 0
+    @State private var visibleVerticalID: Int? = nil
+    @State private var verticalPositioned = false
+    @State private var zoomResetToken = 0
 
     init(api: IosApi, target: ReaderTarget, onClose: @escaping () -> Void) {
         self.api = api
@@ -73,7 +75,8 @@ struct ReaderView: View {
             selectedDisplay = displayIndex(forReading: model.currentPage, count: displayCount, rtl: isRTL)
         }
         .onChange(of: model.chapterId) { _, _ in
-            visibleVerticalID = 0
+            verticalPositioned = false
+            visibleVerticalID = model.currentPage
         }
         .onChange(of: model.pageTurnToken) { _, _ in
             flashPagePill()
@@ -114,11 +117,9 @@ struct ReaderView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 32)
                 .accessibilityHidden(true)
-            GlassSurface(cornerRadius: 24) {
-                backButtonLabel
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
+            backButtonLabel
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
         }
     }
 
@@ -143,7 +144,7 @@ struct ReaderView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            GlassSurface(cornerRadius: 24) { backButtonLabel }
+            backButtonLabel
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
         }
@@ -174,7 +175,7 @@ struct ReaderView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            GlassSurface(cornerRadius: 24) { backButtonLabel }
+            backButtonLabel
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
         }
@@ -198,7 +199,7 @@ struct ReaderView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            GlassSurface(cornerRadius: 24) { backButtonLabel }
+            backButtonLabel
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
         }
@@ -212,9 +213,10 @@ struct ReaderView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(BacalahColor.textPrimary)
                 .frame(width: 48, height: 48)
+                .background(BacalahColor.ink800, in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle())
         .accessibilityLabel("Back")
     }
 
@@ -285,6 +287,7 @@ struct ReaderView: View {
                         ZoomablePageView(
                             image: image,
                             zoomEnabled: model.zoomed,
+                            zoomResetToken: zoomResetToken,
                             onSingleTap: { x, width in
                                 if model.zoomed {
                                     model.toggleChrome()
@@ -385,24 +388,49 @@ struct ReaderView: View {
             .scrollIndicators(.hidden)
             .background(BacalahColor.ink950)
             .ignoresSafeArea()
+            .onAppear {
+                jumpToVerticalStart(proxy: proxy)
+            }
             .onChange(of: visibleVerticalID) { _, newValue in
-                if let index = newValue, index >= 0, index <= model.pageCount {
+                guard verticalPositioned, model.direction == ReadingDirection.vertical else { return }
+                if let index = newValue, index >= 0, index <= model.pageCount, index != model.currentPage {
                     model.onPageSettled(index)
                 }
             }
             .onChange(of: verticalScrollRequest) { _, requested in
                 guard let target = requested else { return }
+                model.setZoomed(false)
                 withAnimation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.spatial) {
                     proxy.scrollTo(target, anchor: .top)
                 }
                 verticalScrollRequest = nil
             }
             .onChange(of: model.startPageToken) { _, _ in
-                let start = model.currentPage
-                DispatchQueue.main.async {
-                    proxy.scrollTo(start, anchor: .top)
-                }
+                guard model.direction == ReadingDirection.vertical else { return }
+                jumpToVerticalStart(proxy: proxy)
             }
+        }
+    }
+
+    /// Non-animated jump to `model.currentPage` on vertical entry or start-page resolution. Keeps
+    /// `visibleVerticalID` gated (`verticalPositioned == false`) until the jump lands so the initial
+    /// item-0 anchor can never call `onPageSettled(0)` and overwrite saved progress.
+    private func jumpToVerticalStart(proxy: ScrollViewProxy) {
+        verticalPositioned = false
+        let target = min(max(model.currentPage, 0), max(model.pageCount, 0))
+        visibleVerticalID = target
+        DispatchQueue.main.async {
+            withAnimation(nil) {
+                proxy.scrollTo(target, anchor: .top)
+            }
+            visibleVerticalID = target
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            withAnimation(nil) {
+                proxy.scrollTo(target, anchor: .top)
+            }
+            visibleVerticalID = target
+            verticalPositioned = true
         }
     }
 
@@ -455,6 +483,10 @@ struct ReaderView: View {
     private func goToReading(_ targetReading: Int) {
         guard model.pageCount > 0 else { return }
         let clamped = min(max(targetReading, 0), model.pageCount)
+        if clamped != model.currentPage || model.zoomed {
+            model.setZoomed(false)
+            zoomResetToken += 1
+        }
         if model.direction == ReadingDirection.vertical {
             verticalScrollRequest = clamped
             model.onPageSettled(clamped)
@@ -516,18 +548,18 @@ struct ReaderView: View {
     @ViewBuilder
     private var chromeOverlay: some View {
         if model.chromeVisible {
-            GlassEffectContainer {
-                VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                GlassEffectContainer {
                     topChromeBar
-                        .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : -12)))
-                    Spacer(minLength: 0)
-                    bottomChromeBar
-                        .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 12)))
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 4)
-                .padding(.bottom, 4)
+                .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : -12)))
+                Spacer(minLength: 0)
+                bottomChromeBar
+                    .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 12)))
             }
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 4)
         }
     }
 
@@ -541,7 +573,7 @@ struct ReaderView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(BacalahColor.textPrimary)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 48, height: 48)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -607,7 +639,7 @@ struct ReaderView: View {
             Image(systemName: modeIcon)
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(BacalahColor.textPrimary)
-                .frame(width: 44, height: 44)
+                .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -737,6 +769,7 @@ struct ReaderView: View {
 private struct ZoomablePageView: View {
     let image: UIImage
     let zoomEnabled: Bool
+    let zoomResetToken: Int
     let onSingleTap: (CGFloat, CGFloat) -> Void
     let onHorizontalFling: (CGFloat) -> Void
     let onZoomChange: (Bool) -> Void
@@ -766,6 +799,12 @@ private struct ZoomablePageView: View {
         }
         .onChange(of: zoomEnabled) { _, isZoomed in
             if !isZoomed, scale != 1 { resetZoom() }
+        }
+        .onChange(of: zoomResetToken) { _, _ in
+            scale = 1
+            lastScale = 1
+            offset = .zero
+            lastOffset = .zero
         }
     }
 
@@ -818,6 +857,7 @@ private struct ZoomablePageView: View {
                 let atLeftImageEdge = lastOffset.width >= maxX - 4
                 if (atRightImageEdge && fling < -250) || (atLeftImageEdge && fling > 250) {
                     onHorizontalFling(fling)
+                    return
                 }
                 let settled = boundedOffset(size: size, translation: value.translation)
                 withAnimation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.spatial) {
