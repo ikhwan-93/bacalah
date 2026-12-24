@@ -1,9 +1,15 @@
 package app.bacalah.ui
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +18,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Home
@@ -31,10 +38,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -53,7 +59,9 @@ import app.bacalah.navigation.SearchRoute
 import app.bacalah.navigation.SettingsRoute
 import app.bacalah.ui.components.SectionHeading
 import app.bacalah.ui.theme.BacalahColors
+import app.bacalah.ui.theme.LocalReducedMotion
 import app.bacalah.ui.theme.Motion
+import app.bacalah.ui.theme.rememberReducedMotion
 
 val LocalSharedTransitionScope = staticCompositionLocalOf<SharedTransitionScope> {
     error("SharedTransitionLayout missing")
@@ -79,9 +87,32 @@ fun BacalahApp(container: AppContainer) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    val reducedMotion = rememberReducedMotion()
+    val density = LocalDensity.current
+    val riseOffsetPx = with(density) { 12.dp.roundToPx() }
+
+    val tabEnter: () -> EnterTransition = {
+        fadeIn(animationSpec = Motion.EffectsTween) +
+            if (reducedMotion) {
+                EnterTransition.None
+            } else {
+                slideInVertically(animationSpec = Motion.EffectsOffsetTween) { riseOffsetPx }
+            }
+    }
+    val tabExit: () -> ExitTransition = {
+        fadeOut(animationSpec = Motion.EffectsTween) +
+            if (reducedMotion) {
+                ExitTransition.None
+            } else {
+                slideOutVertically(animationSpec = Motion.EffectsOffsetTween) { riseOffsetPx }
+            }
+    }
 
     SharedTransitionLayout {
-        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+        CompositionLocalProvider(
+            LocalSharedTransitionScope provides this,
+            LocalReducedMotion provides reducedMotion,
+        ) {
             Scaffold(
                 containerColor = BacalahColors.Ink950,
                 contentColor = BacalahColors.TextPrimary,
@@ -98,6 +129,10 @@ fun BacalahApp(container: AppContainer) {
                 NavHost(
                     navController = navController,
                     startDestination = HomeRoute,
+                    enterTransition = { tabEnter() },
+                    exitTransition = { tabExit() },
+                    popEnterTransition = { tabEnter() },
+                    popExitTransition = { tabExit() },
                     modifier = Modifier
                         .fillMaxSize()
                         .background(BacalahColors.Ink950),
@@ -159,52 +194,50 @@ private fun BacalahBottomBar(
     navController: NavHostController,
     currentDestination: NavDestination?,
 ) {
-    NavigationBar(
-        containerColor = BacalahColors.Ink900,
-        contentColor = BacalahColors.TextPrimary,
-        tonalElevation = 0.dp,
-        modifier = Modifier.drawBehind {
-            drawLine(
-                color = BacalahColors.Hairline,
-                start = Offset.Zero,
-                end = Offset(size.width, 0f),
-                strokeWidth = 1.dp.toPx(),
-            )
-        },
-    ) {
-        TopLevelTabs.forEach { tab ->
-            val selected = tab.matches(currentDestination)
-            val iconScale = remember { Animatable(1f) }
-            LaunchedEffect(selected) {
-                if (selected) {
-                    iconScale.animateTo(1.12f, Motion.PressSpring)
-                    iconScale.animateTo(1f, Motion.PressSpring)
+    val reducedMotion = LocalReducedMotion.current
+    Column {
+        HorizontalDivider(color = BacalahColors.Hairline, thickness = 1.dp)
+        NavigationBar(
+            containerColor = BacalahColors.Ink900.copy(alpha = 0.85f),
+            contentColor = BacalahColors.TextPrimary,
+            tonalElevation = 0.dp,
+        ) {
+            TopLevelTabs.forEach { tab ->
+                val selected = tab.matches(currentDestination)
+                val iconScale = remember { Animatable(1f) }
+                LaunchedEffect(selected, reducedMotion) {
+                    if (selected && !reducedMotion) {
+                        iconScale.animateTo(1.12f, Motion.SpatialSpring)
+                        iconScale.animateTo(1f, Motion.SpatialSpring)
+                    } else if (!selected) {
+                        iconScale.snapTo(1f)
+                    }
                 }
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { navigateToTab(navController, tab) },
+                    icon = {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = iconScale.value
+                                scaleY = iconScale.value
+                            },
+                        )
+                    },
+                    label = {
+                        Text(text = tab.label, style = MaterialTheme.typography.labelLarge)
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = BacalahColors.Ember,
+                        selectedTextColor = BacalahColors.Ember,
+                        indicatorColor = BacalahColors.Ink800,
+                        unselectedIconColor = BacalahColors.TextSecondary,
+                        unselectedTextColor = BacalahColors.TextSecondary,
+                    ),
+                )
             }
-            NavigationBarItem(
-                selected = selected,
-                onClick = { navigateToTab(navController, tab) },
-                icon = {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = iconScale.value
-                            scaleY = iconScale.value
-                        },
-                    )
-                },
-                label = {
-                    Text(text = tab.label, style = MaterialTheme.typography.labelLarge)
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = BacalahColors.Ember,
-                    selectedTextColor = BacalahColors.Ember,
-                    indicatorColor = BacalahColors.Ink800,
-                    unselectedIconColor = BacalahColors.TextSecondary,
-                    unselectedTextColor = BacalahColors.TextSecondary,
-                ),
-            )
         }
     }
 }

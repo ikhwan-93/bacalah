@@ -59,11 +59,18 @@ val CaptionStyle = TextStyle(
 
 val BacalahTypography = Typography(
     displayLarge = DisplayStyle,
+    displayMedium = DisplayStyle,
+    displaySmall = TitleStyle,
+    headlineLarge = TitleStyle,
+    headlineMedium = TitleStyle,
     headlineSmall = TitleStyle,
     titleLarge = TitleStyle,
     titleMedium = HeadlineStyle,
+    titleSmall = LabelStyle,
     bodyLarge = BodyStyle,
     bodyMedium = BodyStyle,
-    labelLarge = LabelStyle,
     bodySmall = CaptionStyle,
+    labelLarge = LabelStyle,
+    labelMedium = LabelStyle,
+    labelSmall = CaptionStyle,
 )

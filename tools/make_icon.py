@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build Android and iOS launcher icons from the root icon.png artwork.
 
-Crops the inner dark tile out of icon.png, drops the metallic rim and sage corners by compositing
-the interior over a solid navy square through an inset rounded-rectangle mask, then writes:
+Crops a pure-interior square from inside icon.png's dark tile (strictly inside the metallic rim and
+its corner curves) and scales it to full bleed so corners are continuous interior navy, then writes:
   - Android legacy mipmaps (square + round) and adaptive foreground / monochrome drawables
   - adaptive icon XML in mipmap-anydpi-v26 and values/colors.xml
   - iOS AppIcon.appiconset (1024x1024 RGB, no alpha) and asset catalog Contents.json files
@@ -31,10 +31,12 @@ BACALAH_INK_950 = "#061014"
 
 
 def sample_interior_navy(crop: Image.Image) -> tuple[int, int, int]:
-    """Median colour of a clean interior navy patch near the left edge (away from the cat glow)."""
-    patch = crop.crop((40, 680, 70, 730))
-    px = patch.load()
-    pixels = [px[x, y] for x in range(patch.width) for y in range(patch.height)]
+    """Median of the darker interior edge bands (right and bottom interior, away from glow and rim)."""
+    pixels: list[tuple[int, int, int]] = []
+    for box in ((1300, 664, 1340, 744), (664, 1300, 744, 1340)):
+        patch = crop.crop(box)
+        px = patch.load()
+        pixels.extend(px[x, y] for x in range(patch.width) for y in range(patch.height))
     r = int(median(p[0] for p in pixels))
     g = int(median(p[1] for p in pixels))
     b = int(median(p[2] for p in pixels))
@@ -46,20 +48,12 @@ def hex_color(rgb: tuple[int, int, int]) -> str:
 
 
 def build_square_tile(navy: tuple[int, int, int]) -> Image.Image:
-    source = Image.open(ROOT / "icon.png").convert("RGBA")
-    crop = source.crop((320, 320, 1728, 1728))
-    size = crop.width  # 1408
-
-    # Interior dark edge starts ~20px inside the crop; corners curve with radius ~235.
-    inset = 28
-    radius = 232
-    mask = Image.new("L", (size, size), 0)
-    draw = ImageDraw.Draw(mask)
-    draw.rounded_rectangle((inset, inset, size - 1 - inset, size - 1 - inset), radius=radius, fill=255)
-
-    background = Image.new("RGBA", (size, size), navy + (255,))
-    square = Image.composite(crop, background, mask)
-    return square.convert("RGB")
+    source = Image.open(ROOT / "icon.png").convert("RGB")
+    # Pure interior square strictly inside the dark tile's rounded corners and outside the
+    # cat/book/tail artwork: verified max luma on outer 4px frame < 69 and navy corners with b > r.
+    # Scaling this continuous interior region to full bleed drops the rim entirely with no seam.
+    interior = source.crop((440, 440, 1608, 1608))  # 1168x1168 pure interior
+    return interior.resize((1408, 1408), Image.Resampling.LANCZOS).convert("RGB")
 
 
 def make_round_icon(square: Image.Image, size: int) -> Image.Image:
