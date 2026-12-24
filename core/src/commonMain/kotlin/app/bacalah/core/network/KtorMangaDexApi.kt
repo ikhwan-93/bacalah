@@ -52,7 +52,7 @@ class KtorMangaDexApi(
     override suspend fun latestChapters(mangaIds: List<MangaId>, language: String, limit: Int): List<Chapter> {
         if (mangaIds.isEmpty()) return emptyList()
         val url = ApiUrl("/chapter").apply {
-            addAll("manga[]", mangaIds.map { it.value })
+            addAll("manga", mangaIds.map { it.value })
             add("translatedLanguage[]", language)
             addAll("includes[]", listOf("scanlation_group"))
             add("order[publishAt]", "desc")

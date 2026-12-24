@@ -214,11 +214,11 @@ class KtorMangaDexApiTest {
         val request = requests.single()
         assertTrue(request.url.encodedPath.endsWith("/chapter"), request.url.toString())
         val query = request.url.toString()
-        assertTrue(query.contains("manga[]=manga-1&manga[]=manga-2"), query)
+        assertFalse(query.contains("manga[]="), query)
         assertTrue(query.contains("translatedLanguage[]=en"), query)
         assertTrue(query.contains("order[publishAt]=desc"), query)
         assertTrue(query.contains("limit=100"), query)
-        assertEquals(listOf("manga-1", "manga-2"), request.url.parameters.getAll("manga[]"))
+        assertEquals(listOf("manga-1", "manga-2"), request.url.parameters.getAll("manga"))
         assertEquals("en", request.url.parameters["translatedLanguage[]"])
         assertEquals("desc", request.url.parameters["order[publishAt]"])
         assertEquals("100", request.url.parameters["limit"])
@@ -514,11 +514,28 @@ class KtorMangaDexApiTest {
                   "relationships": [
                     { "id": "manga-2", "type": "manga" }
                   ]
+                },
+                {
+                  "id": "chapter-c",
+                  "type": "chapter",
+                  "attributes": {
+                    "volume": null,
+                    "chapter": "4",
+                    "title": null,
+                    "translatedLanguage": "en",
+                    "pages": 10,
+                    "publishAt": "2025-02-14T10:00:00+00:00",
+                    "externalUrl": null,
+                    "isUnavailable": false
+                  },
+                  "relationships": [
+                    { "id": "group-2", "type": "scanlation_group", "attributes": { "name": "Other Group" } }
+                  ]
                 }
               ],
               "limit": 100,
               "offset": 0,
-              "total": 2
+              "total": 3
             }
         """.trimIndent()
 
