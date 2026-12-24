@@ -101,4 +101,6 @@ dependencies {
     testImplementation(libs.sqldelight.sqlite.driver)
     testImplementation(libs.multiplatform.settings)
     testImplementation(libs.multiplatform.settings.test)
+    testImplementation(libs.okio)
+    testImplementation(libs.okio.fakefilesystem)
 }
