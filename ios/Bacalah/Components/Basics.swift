@@ -28,13 +28,20 @@ struct CoverImage: View {
     let url: String?
     var radius: CGFloat = 16
     var contentMode: CoverContentMode = .fill
+    var alignment: Alignment = .center
 
     @State private var phase: CoverPhase = .empty
 
-    init(url: String?, radius: CGFloat = 16, contentMode: CoverContentMode = .fill) {
+    init(
+        url: String?,
+        radius: CGFloat = 16,
+        contentMode: CoverContentMode = .fill,
+        alignment: Alignment = .center
+    ) {
         self.url = url
         self.radius = radius
         self.contentMode = contentMode
+        self.alignment = alignment
     }
 
     var body: some View {
@@ -44,7 +51,7 @@ struct CoverImage: View {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode == .fill ? .fill : .fit)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
                     .clipped()
                     .transition(.opacity)
             case .failed:

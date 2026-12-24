@@ -155,15 +155,17 @@ struct HomeView: View {
             if model.popular.isEmpty && model.popularLoading {
                 trendingSkeleton
             } else if model.popular.isEmpty {
-                ErrorStrip(message: model.popularError ?? "Something went wrong. Try again.") {
-                    Task { await model.retryPopular() }
-                }
-                .padding(.horizontal, 20)
-            } else if model.popular.isEmpty {
-                Text("Nothing trending right now.")
-                    .font(BacalahFont.body)
-                    .foregroundStyle(BacalahColor.textSecondary)
+                if let error = model.popularError {
+                    ErrorStrip(message: error) {
+                        Task { await model.retryPopular() }
+                    }
                     .padding(.horizontal, 20)
+                } else {
+                    Text("Nothing trending right now.")
+                        .font(BacalahFont.body)
+                        .foregroundStyle(BacalahColor.textSecondary)
+                        .padding(.horizontal, 20)
+                }
             } else {
                 trendingCarousel
             }
@@ -201,7 +203,7 @@ struct HomeView: View {
             .contentMargins(.horizontal, 20, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $scrolledID)
-            .animation(BacalahMotion.spatial, value: scrolledID)
+            .animation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.spatial, value: scrolledID)
             if model.popular.count > 1 {
                 pageDots
             }
@@ -226,7 +228,7 @@ struct HomeView: View {
                 Capsule()
                     .fill(index == activeIndex ? BacalahColor.ember : BacalahColor.textTertiary)
                     .frame(width: index == activeIndex ? 18 : 6, height: 6)
-                    .animation(BacalahMotion.spatial, value: activeIndex)
+                    .animation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.spatial, value: activeIndex)
             }
         }
         .frame(maxWidth: .infinity)
@@ -378,7 +380,7 @@ private struct HeroCard: View {
     var body: some View {
         Button(action: onTap) {
             ZStack(alignment: .bottomLeading) {
-                CoverImage(url: manga.coverUrlLarge, radius: 24)
+                CoverImage(url: manga.coverUrlLarge, radius: 24, alignment: .top)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .matchedTransitionSource(
                         id: Router.coverTransitionID(surface: "trending", mangaId: manga.id),
