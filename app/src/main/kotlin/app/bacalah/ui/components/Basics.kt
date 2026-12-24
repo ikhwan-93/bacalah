@@ -128,6 +128,26 @@ fun Pill(
 }
 
 @Composable
+fun TagPill(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(BacalahColors.Ink800)
+            .heightIn(min = 28.dp)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = BacalahColors.TextPrimary,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 fun SectionHeading(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,

@@ -301,7 +301,13 @@ private fun BacalahBottomBar(
                         )
                     },
                     label = {
-                        Text(text = tab.label, style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
                     },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = BacalahColors.Ember,

@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,7 +56,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +72,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -86,7 +89,9 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal val CuratedLanguageCodes = listOf(
     "en", "id", "ja", "ko", "zh", "es", "pt-br", "fr",
@@ -121,7 +126,7 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
     var confirmAdultOpen by rememberSaveable { mutableStateOf(false) }
     var pendingExportFileName by rememberSaveable { mutableStateOf("") }
 
-    LaunchedEffect(Unit) { model.refreshStorage() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refreshStorage() }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -131,9 +136,11 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
             scope.launch {
                 try {
                     val json = model.exportBackup(fileName)
-                    val stream = context.contentResolver.openOutputStream(uri)
-                        ?: throw IOException("The selected location could not be opened.")
-                    stream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                    withContext(Dispatchers.IO) {
+                        val stream = context.contentResolver.openOutputStream(uri)
+                            ?: throw IOException("The selected location could not be opened.")
+                        stream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                    }
                     Toast.makeText(context, "Backup saved as $fileName", Toast.LENGTH_LONG).show()
                 } catch (e: CancellationException) {
                     throw e
@@ -154,8 +161,10 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
         if (uri != null) {
             scope.launch {
                 try {
-                    val text = context.contentResolver.openInputStream(uri)?.use { stream ->
-                        stream.readBytes().toString(Charsets.UTF_8)
+                    val text = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            stream.readBytes().toString(Charsets.UTF_8)
+                        }
                     } ?: throw IOException("The selected file could not be opened.")
                     model.importBackup(text)
                 } catch (e: CancellationException) {
@@ -177,7 +186,7 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
             .background(BacalahColors.Ink950)
             .statusBarsPadding(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(key = "title") {
             Text(
@@ -238,7 +247,7 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
                         .clip(RoundedCornerShape(16.dp))
                         .background(BacalahColors.Ink900)
                         .heightIn(min = 56.dp)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Text(
@@ -321,7 +330,8 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
         }
         item(key = "storage") {
             SettingsRow(
-                title = "Downloads: ${state.completedDownloads} chapters · ${formatStorageSize(state.downloadBytes)}",
+                title = "Downloads: ${state.completedDownloads} " +
+                    "${if (state.completedDownloads == 1) "chapter" else "chapters"} · ${formatStorageSize(state.downloadBytes)}",
                 caption = "Online cache: ${formatStorageSize(state.onlineBytes)}",
                 trailing = {
                     Icon(
@@ -402,14 +412,14 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(items = CuratedLanguageCodes, key = { it }) { code ->
                         val isCurrent = code == state.language
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 52.dp)
+                                .heightIn(min = 56.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
                                     if (isCurrent) BacalahColors.Ink800 else Color.Transparent,
@@ -518,9 +528,9 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
                 )
                 Text(
                     text = if (report.settingsApplied) {
-                        "Settings were applied."
+                        "Settings were applied"
                     } else {
-                        "Settings were not applied (not a fresh install)."
+                        "Settings were not applied (not a fresh install)"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = BacalahColors.TextSecondary,
@@ -547,10 +557,10 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
 @Composable
 private fun SettingsSectionHeader(text: String) {
     Column {
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         SectionHeading(
             text = text,
-            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+            modifier = Modifier.padding(start = 4.dp),
         )
     }
 }
@@ -585,7 +595,7 @@ private fun SettingsRow(
                 color = BacalahColors.TextPrimary,
             )
             if (caption != null) {
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = caption,
                     style = MaterialTheme.typography.bodySmall,
@@ -628,7 +638,7 @@ private fun SettingsToggleRow(
                 color = BacalahColors.TextPrimary,
             )
             if (caption != null) {
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = caption,
                     style = MaterialTheme.typography.bodySmall,
@@ -652,6 +662,7 @@ private fun SettingsToggleRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReadingDirectionRow(
     selected: ReadingDirection,
@@ -670,27 +681,25 @@ private fun ReadingDirectionRow(
             style = MaterialTheme.typography.titleMedium,
             color = BacalahColors.TextPrimary,
         )
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             DirectionSegment(
                 label = "Right to left",
                 isSelected = selected == ReadingDirection.RIGHT_TO_LEFT,
                 onClick = { onSelect(ReadingDirection.RIGHT_TO_LEFT) },
-                modifier = Modifier.weight(1f),
             )
             DirectionSegment(
                 label = "Left to right",
                 isSelected = selected == ReadingDirection.LEFT_TO_RIGHT,
                 onClick = { onSelect(ReadingDirection.LEFT_TO_RIGHT) },
-                modifier = Modifier.weight(1f),
             )
             DirectionSegment(
                 label = "Vertical",
                 isSelected = selected == ReadingDirection.VERTICAL,
                 onClick = { onSelect(ReadingDirection.VERTICAL) },
-                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -709,7 +718,7 @@ private fun DirectionSegment(
             .background(if (isSelected) BacalahColors.Ember else BacalahColors.Ink800)
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
             .heightIn(min = 48.dp)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -717,7 +726,7 @@ private fun DirectionSegment(
             style = MaterialTheme.typography.labelLarge,
             color = if (isSelected) BacalahColors.OnEmber else BacalahColors.TextPrimary,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -737,7 +746,7 @@ private fun PreferredGroupRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(BacalahColors.Ink900)
-            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

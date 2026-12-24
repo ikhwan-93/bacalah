@@ -113,6 +113,7 @@ import app.bacalah.ui.components.ErrorStrip
 import app.bacalah.ui.components.GlassSurface
 import app.bacalah.ui.components.SectionHeading
 import app.bacalah.ui.components.SkeletonBox
+import app.bacalah.ui.components.TagPill
 import app.bacalah.ui.displayName
 import app.bacalah.ui.theme.BacalahColors
 import app.bacalah.ui.theme.LocalReducedMotion
@@ -229,7 +230,12 @@ fun DetailsScreen(
                                     statusLabel = manga.status.displayName(),
                                     year = manga.year,
                                     score = stats?.average ?: stats?.rating,
-                                    tags = manga.tags.map { it.name }.distinct().take(3),
+                                    tags = manga.tags
+                                        .filter { it.group == "genre" }
+                                        .let { genreTags -> if (genreTags.isNotEmpty()) genreTags else manga.tags }
+                                        .map { it.name }
+                                        .distinct()
+                                        .take(3),
                                     coverUrl = manga.coverUrl(512),
                                     coverModifier = Modifier.then(sharedCoverModifier),
                                     rows = state.rows,
@@ -296,7 +302,7 @@ fun DetailsScreen(
                                 state.chaptersUpdating -> {
                                     items(count = 6, key = { "chapter_skeleton_$it" }) {
                                         ChapterRowSkeleton(
-                                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                                         )
                                     }
                                 }
@@ -336,7 +342,7 @@ fun DetailsScreen(
                                         onOpenReader(mangaId, target.id, -1)
                                     },
                                     onOpenSheet = { viewModel.openChapterSheet(row) },
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 7.dp),
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                                 )
                             }
 
@@ -718,7 +724,7 @@ private fun HeaderContent(
                     .then(coverModifier),
             )
             Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f).padding(top = 2.dp)) {
+            Column(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
                 Text(
                     text = mangaTitle,
                     style = MaterialTheme.typography.headlineSmall,
@@ -726,18 +732,17 @@ private fun HeaderContent(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 val cleanAuthors = authors.filter { it.isNotBlank() }.distinct()
                 val cleanArtists = artists.filter { it.isNotBlank() }.distinct()
                 if (cleanAuthors.isNotEmpty()) {
                     MetaIconLine(icon = Icons.Rounded.Person, text = cleanAuthors.joinToString(", "))
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
                 if (cleanArtists.isNotEmpty() && cleanArtists != cleanAuthors) {
                     MetaIconLine(icon = Icons.Rounded.BrushIcon, text = cleanArtists.joinToString(", "))
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
-                Spacer(modifier = Modifier.height(4.dp))
                 val metaText = buildString {
                     append(statusLabel)
                     if (year != null) append(" · $year")
@@ -761,30 +766,29 @@ private fun HeaderContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (tags.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        tags.forEach { tag -> TagPill(text = tag) }
+                    }
+                }
             }
         }
 
-        if (tags.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                tags.forEach { tag -> GenreChip(tag) }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(16.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Button(
                 onClick = { onPrimaryAction(action) },
                 enabled = action !is DetailsAction.Unavailable,
                 shape = CircleShape,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                modifier = Modifier.weight(1.15f).heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isPrimary) BacalahColors.Ember else BacalahColors.Ink800,
                     contentColor = if (isPrimary) BacalahColors.OnEmber else BacalahColors.TextPrimary,
@@ -795,41 +799,35 @@ private fun HeaderContent(
                 Text(
                     text = ctaLabel,
                     style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            GlassSurface(modifier = Modifier, shape = RoundedCornerShape(50)) {
+            GlassSurface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(50)) {
                 Row(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(50))
                         .clickable(onClick = onSecondaryClick)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
                 ) {
                     Text(
                         text = if (inLibrary) (libraryStatus ?: ReadingStatus.READING).displayName() else "Add to Library",
                         style = MaterialTheme.typography.labelLarge,
                         color = BacalahColors.TextPrimary,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
-    }
-}
-
-@Composable
-private fun GenreChip(text: String) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(BacalahColors.Ink800)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-    ) {
-        Text(text = text, style = MaterialTheme.typography.labelLarge, color = BacalahColors.TextPrimary)
     }
 }
 
@@ -909,7 +907,6 @@ private fun DetailsTabs(
                 )
             }
         }
-        HorizontalDivider(color = BacalahColors.Hairline, thickness = 1.dp)
     }
 }
 
@@ -958,7 +955,7 @@ private fun UpdatingStrip(modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(BacalahColors.Ink900)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -978,9 +975,9 @@ private fun ChapterRowSkeleton(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            SkeletonBox(modifier = Modifier.fillMaxWidth(0.6f).height(16.dp), radius = 6.dp)
-            Spacer(modifier = Modifier.height(10.dp))
-            SkeletonBox(modifier = Modifier.fillMaxWidth(0.85f).height(12.dp), radius = 6.dp)
+            SkeletonBox(modifier = Modifier.fillMaxWidth(0.6f).height(16.dp), radius = 8.dp)
+            Spacer(modifier = Modifier.height(8.dp))
+            SkeletonBox(modifier = Modifier.fillMaxWidth(0.85f).height(12.dp), radius = 8.dp)
         }
     }
 }
@@ -1048,7 +1045,7 @@ private fun ChapterListItem(
                 text = Labels.chapterHeading(row.volume, row.number, row.title),
                 style = MaterialTheme.typography.titleMedium,
                 color = BacalahColors.TextPrimary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(4.dp))
@@ -1069,7 +1066,7 @@ private fun ChapterListItem(
                     tint = BacalahColors.Ember,
                     modifier = Modifier.size(20.dp),
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(8.dp))
             }
             when (downloadIndicator) {
                 DownloadState.COMPLETED -> {
@@ -1115,6 +1112,7 @@ private fun ChapterListItem(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.detailsTabItems(
     manga: app.bacalah.core.model.Manga,
     statsVotes: Int?,
@@ -1133,7 +1131,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailsTabItems(
     onOpenMangaDex: () -> Unit,
 ) {
     item(key = "description") {
-        Column(modifier = Modifier.padding(horizontal = 20.dp).padding(top = 20.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 20.dp).padding(top = 32.dp)) {
             SectionHeading(text = "Description")
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -1204,23 +1202,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailsTabItems(
 
     item(key = "direction") {
         DetailSection(title = "Reading direction") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(CircleShape)
-                    .background(BacalahColors.Ink800)
-                    .padding(4.dp),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 DirectionOptions.forEach { (value, label) ->
                     val selected = direction == value
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .clip(CircleShape)
-                            .background(if (selected) BacalahColors.Ember else Color.Transparent)
+                            .background(if (selected) BacalahColors.Ember else BacalahColors.Ink800)
                             .clickable { onDirectionChange(value) }
-                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -1269,7 +1264,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailsTabItems(
 
 @Composable
 private fun DetailSection(title: String, content: @Composable () -> Unit) {
-    Column(modifier = Modifier.padding(horizontal = 20.dp).padding(top = 24.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 20.dp).padding(top = 32.dp)) {
         SectionHeading(text = title)
         Spacer(modifier = Modifier.height(12.dp))
         content()
@@ -1279,24 +1274,26 @@ private fun DetailSection(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun InfoRow(label: String, value: String) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = BacalahColors.TextSecondary,
-            modifier = Modifier.width(140.dp),
+            modifier = Modifier.weight(0.43f),
         )
+        Spacer(modifier = Modifier.width(16.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             color = BacalahColors.TextPrimary,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(0.57f),
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RatingCard(
     score: Double?,
@@ -1318,7 +1315,7 @@ private fun RatingCard(
                 style = MaterialTheme.typography.displayLarge,
                 color = BacalahColors.Ember,
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.padding(bottom = 4.dp)) {
                 if (votes != null) {
                     Text(
@@ -1345,28 +1342,33 @@ private fun RatingCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(barHeight)
-                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                         .background(BacalahColors.Ember),
                 )
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(text = "1 star", style = MaterialTheme.typography.bodySmall, color = BacalahColors.TextTertiary)
             Text(text = "10 stars", style = MaterialTheme.typography.bodySmall, color = BacalahColors.TextTertiary)
         }
         Spacer(modifier = Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
                 text = "${Labels.compactCount(follows)} followers",
                 style = MaterialTheme.typography.bodySmall,
                 color = BacalahColors.TextSecondary,
+                maxLines = 1,
             )
             if (comments != null) {
                 Text(
                     text = "${Labels.compactCount(comments.toLong())} comments",
                     style = MaterialTheme.typography.bodySmall,
                     color = BacalahColors.TextSecondary,
+                    maxLines = 1,
                 )
             }
         }
@@ -1378,11 +1380,11 @@ private fun TonalActionRow(label: String, icon: ImageVector, onClick: () -> Unit
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(BacalahColors.Ink800)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = BacalahColors.Ember, modifier = Modifier.size(20.dp))
@@ -1429,7 +1431,7 @@ private fun StatusSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 52.dp)
+                        .heightIn(min = 56.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onSelect(status) }
                         .padding(horizontal = 4.dp, vertical = 12.dp),
@@ -1452,10 +1454,10 @@ private fun StatusSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 52.dp)
+                        .heightIn(min = 56.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onRemove)
-                        .padding(vertical = 14.dp),
+                        .padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -1525,7 +1527,7 @@ private fun ChapterOptionsSheet(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { onOpenVersion(version) }
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -1544,7 +1546,11 @@ private fun ChapterOptionsSheet(
                         }
                         version.groups.firstOrNull()?.let { group ->
                             val alreadyPreferred = preferredGroupIds.firstOrNull() == group.id
-                            TextButton(onClick = { onPreferGroup(group) }) {
+                            TextButton(
+                                onClick = { onPreferGroup(group) },
+                                enabled = !alreadyPreferred,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
                                 Text(
                                     text = if (alreadyPreferred) "Preferred" else "Prefer this group",
                                     style = MaterialTheme.typography.labelLarge,
@@ -1584,11 +1590,17 @@ private fun ChapterOptionsSheet(
                 item(key = "prefer_single") {
                     val group = row.chapters.first().groups.firstOrNull()
                     if (group != null) {
-                        TextButton(onClick = { onPreferGroup(group) }) {
+                        val alreadyPreferred = preferredGroupIds.firstOrNull() == group.id
+                        TextButton(
+                            onClick = { onPreferGroup(group) },
+                            enabled = !alreadyPreferred,
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
                             Text(
-                                text = "Prefer this group",
+                                text = if (alreadyPreferred) "Preferred" else "Prefer this group",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = BacalahColors.Ember,
+                                color = if (alreadyPreferred) BacalahColors.TextTertiary else BacalahColors.Ember,
                             )
                         }
                     }
@@ -1603,10 +1615,10 @@ private fun SheetActionRow(text: String, onClick: () -> Unit, enabled: Boolean =
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 14.dp),
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

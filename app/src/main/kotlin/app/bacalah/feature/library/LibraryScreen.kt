@@ -290,7 +290,7 @@ private fun DownloadsEntryRow(summary: String, onClick: () -> Unit) {
                 style = MaterialTheme.typography.titleMedium,
                 color = BacalahColors.TextPrimary,
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = summary,
                 style = MaterialTheme.typography.bodySmall,
@@ -502,7 +502,7 @@ private fun LibraryCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = entry.status.displayName(),
             style = MaterialTheme.typography.bodySmall,

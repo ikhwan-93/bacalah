@@ -16,11 +16,12 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,11 +48,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,12 +79,13 @@ import app.bacalah.ui.LocalCoverTransitionKey
 import app.bacalah.ui.LocalSharedTransitionScope
 import app.bacalah.ui.components.CoverImage
 import app.bacalah.ui.components.ErrorStrip
-import app.bacalah.ui.components.Pill
 import app.bacalah.ui.components.SectionHeading
 import app.bacalah.ui.components.SkeletonBox
+import app.bacalah.ui.components.TagPill
 import app.bacalah.ui.theme.BacalahColors
 import app.bacalah.ui.theme.LocalReducedMotion
 import app.bacalah.ui.theme.Motion
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 fun HomeScreen(
@@ -106,16 +108,17 @@ fun HomeScreen(
     val lazyListState = rememberLazyListState()
     val nowMillis = remember { System.currentTimeMillis() }
 
-    val lastVisibleIndex by remember {
-        derivedStateOf {
-            lazyListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+    LaunchedEffect(lazyListState) {
+        snapshotFlow {
+            val info = lazyListState.layoutInfo
+            (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
         }
-    }
-
-    LaunchedEffect(lastVisibleIndex, state.latest.size) {
-        if (state.latest.isNotEmpty() && lastVisibleIndex >= state.latest.size - 4) {
-            viewModel.loadMore()
-        }
+            .distinctUntilChanged()
+            .collect { (lastVisibleIndex, totalItems) ->
+                if (totalItems > 0 && lastVisibleIndex >= totalItems - 5) {
+                    viewModel.loadMore()
+                }
+            }
     }
 
     Column(
@@ -391,7 +394,7 @@ private fun ContinueReadingCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = Labels.continueProgress(item.chapterNumber, item.page),
             style = MaterialTheme.typography.bodySmall,
@@ -510,12 +513,12 @@ private fun TrendingCarousel(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .fillMaxHeight(0.88f)
+                        .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.35f to BacalahColors.Ink950.copy(alpha = 0.75f),
-                                0.65f to BacalahColors.Ink950.copy(alpha = 0.95f),
+                                0.16f to BacalahColors.Ink950.copy(alpha = 0.72f),
+                                0.4f to BacalahColors.Ink950.copy(alpha = 0.94f),
                                 1.0f to BacalahColors.Ink950,
                             ),
                         ),
@@ -562,6 +565,7 @@ private fun TrendingCarousel(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroMeta(manga: Manga, modifier: Modifier = Modifier) {
     val authors = manga.authors.filter { it.isNotBlank() }.joinToString(", ")
@@ -570,7 +574,7 @@ private fun HeroMeta(manga: Manga, modifier: Modifier = Modifier) {
         .let { genreTags -> if (genreTags.isNotEmpty()) genreTags else manga.tags }
         .take(2)
 
-    Column(modifier = modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+    Column(modifier = modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
         Text(
             text = manga.title,
             style = MaterialTheme.typography.headlineSmall,
@@ -579,7 +583,7 @@ private fun HeroMeta(manga: Manga, modifier: Modifier = Modifier) {
             overflow = TextOverflow.Ellipsis,
         )
         if (authors.isNotBlank()) {
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = authors,
                 style = MaterialTheme.typography.bodyMedium,
@@ -590,9 +594,12 @@ private fun HeroMeta(manga: Manga, modifier: Modifier = Modifier) {
         }
         if (genres.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 genres.forEach { tag ->
-                    Pill(text = tag.name)
+                    TagPill(text = tag.name)
                 }
             }
         }

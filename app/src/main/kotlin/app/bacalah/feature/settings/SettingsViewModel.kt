@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -79,7 +80,6 @@ class SettingsViewModel(
                 _state.update { it.copy(completedDownloads = completed) }
             }
         }
-        refreshStorage()
     }
 
     fun setLanguage(code: String) {
@@ -138,7 +138,15 @@ class SettingsViewModel(
     }
 
     fun refreshStorage() {
-        viewModelScope.launch { refreshStorageValues() }
+        viewModelScope.launch {
+            try {
+                refreshStorageValues()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Storage sizes are best-effort; never crash Settings on a failed scan.
+            }
+        }
     }
 
     private suspend fun refreshStorageValues() {

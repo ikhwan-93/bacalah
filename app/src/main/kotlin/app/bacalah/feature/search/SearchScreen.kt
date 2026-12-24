@@ -74,12 +74,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -99,7 +97,6 @@ import app.bacalah.ui.components.SkeletonBox
 import app.bacalah.ui.displayName
 import app.bacalah.ui.theme.BacalahColors
 import app.bacalah.ui.theme.LocalReducedMotion
-import app.bacalah.ui.theme.ManropeFontFamily
 import app.bacalah.ui.theme.Motion
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -273,8 +270,8 @@ private fun SearchFieldPill(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(BacalahColors.Ink800)
-            .height(52.dp)
-            .padding(start = 16.dp),
+            .heightIn(min = 52.dp)
+            .padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -290,11 +287,7 @@ private fun SearchFieldPill(
                 .weight(1f)
                 .padding(horizontal = 12.dp),
             singleLine = true,
-            textStyle = TextStyle(
-                color = BacalahColors.TextPrimary,
-                fontSize = 15.sp,
-                fontFamily = ManropeFontFamily,
-            ),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = BacalahColors.TextPrimary),
             cursorBrush = SolidColor(BacalahColors.Ember),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSubmit() }),

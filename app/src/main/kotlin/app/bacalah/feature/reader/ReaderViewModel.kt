@@ -68,6 +68,7 @@ class ReaderViewModel(
     private var chromeHideJob: Job? = null
     private var prefetchRequested = false
     private var switchingChapter = false
+    private var pendingNextChapterId: ChapterId? = null
     private val inFlightPages = mutableSetOf<Int>()
 
     init {
@@ -83,6 +84,7 @@ class ReaderViewModel(
 
     private fun start() {
         loadJob?.cancel()
+        pendingNextChapterId = null
         inFlightPages.clear()
         prefetchRequested = false
         chromeHideJob?.cancel()
@@ -172,7 +174,18 @@ class ReaderViewModel(
     }
 
     fun retry() {
-        start()
+        val pendingNext = pendingNextChapterId
+        if (pendingNext != null && _state.value.pageCount > 0 && loadedChapter != null) {
+            loadNextChapter(pendingNext)
+        } else {
+            start()
+        }
+    }
+
+    fun clearError() {
+        if (_state.value.error != null) {
+            _state.update { it.copy(error = null) }
+        }
     }
 
     suspend fun loadPage(index: Int): String? {
@@ -351,15 +364,26 @@ class ReaderViewModel(
 
     fun nextChapter() {
         val next = _state.value.nextChapter ?: return
+        loadNextChapter(next.id, saveCurrentProgress = true)
+    }
+
+    private fun loadNextChapter(targetId: ChapterId, saveCurrentProgress: Boolean = false) {
         if (switchingChapter || _state.value.loading) return
         switchingChapter = true
         viewModelScope.launch {
             try {
-                saveProgress(_state.value.currentPage)
-                val loaded = reader.load(mangaId, next.id)
-                if (loaded.pages.isEmpty()) return@launch
+                if (saveCurrentProgress) {
+                    saveProgress(_state.value.currentPage)
+                }
+                val loaded = reader.load(mangaId, targetId)
+                if (loaded.pages.isEmpty()) {
+                    pendingNextChapterId = targetId
+                    _state.update { it.copy(error = "This chapter has no readable pages.") }
+                    return@launch
+                }
                 loadedChapter = loaded
-                currentChapterId = next.id
+                currentChapterId = targetId
+                pendingNextChapterId = null
                 prefetchRequested = false
                 inFlightPages.clear()
                 chromeHideJob?.cancel()
@@ -371,7 +395,7 @@ class ReaderViewModel(
                         isExternal = false,
                         externalUrl = null,
                         chapter = loaded.chapter,
-                        chapterId = next.id,
+                        chapterId = targetId,
                         pageCount = loaded.pages.size,
                         currentPage = 0,
                         chromeVisible = false,
@@ -383,10 +407,12 @@ class ReaderViewModel(
                     )
                 }
                 preloadAround(0)
-                launch { updateNextChapter(next.id) }
+                launch { updateNextChapter(targetId) }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Exception) {
+                // Keep the current chapter's pages and position visible; Retry targets this next chapter.
+                pendingNextChapterId = targetId
                 _state.update { it.copy(error = Labels.errorMessage(t)) }
             } finally {
                 switchingChapter = false

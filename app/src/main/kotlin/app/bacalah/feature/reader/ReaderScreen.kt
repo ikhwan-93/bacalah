@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -52,6 +53,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.ViewDay
 import androidx.compose.material3.Button
@@ -63,6 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -200,7 +203,7 @@ fun ReaderScreen(
         when {
             state.loading -> ChapterLoadingContent()
 
-            state.error != null -> MessageContent(
+            state.error != null && state.pageCount == 0 -> MessageContent(
                 title = null,
                 message = state.error.orEmpty(),
                 primaryLabel = "Retry",
@@ -363,6 +366,14 @@ private fun MessageContent(
     }
 }
 
+private data class ReaderPaneSnapshot(
+    val chapter: Chapter,
+    val pageCount: Int,
+    val pagePaths: Map<Int, String>,
+    val failedPages: Set<Int>,
+    val nextChapter: Chapter?,
+)
+
 @Composable
 private fun ReaderContent(
     state: ReaderUiState,
@@ -374,6 +385,14 @@ private fun ReaderContent(
     val direction = state.direction
     val chapter = state.chapter ?: return
     val scope = rememberCoroutineScope()
+
+    // Keep the outgoing pane's pages and label intact during the 220ms chapter handoff animation:
+    // state already points at the new chapter while AnimatedContent still renders the old chapter id.
+    val paneSnapshots = remember { mutableMapOf<ChapterId, ReaderPaneSnapshot>() }
+    paneSnapshots[chapter.id] = ReaderPaneSnapshot(chapter, pageCount, state.pagePaths, state.failedPages, state.nextChapter)
+    if (paneSnapshots.size > 3) {
+        paneSnapshots.keys.filter { it != chapter.id }.take(paneSnapshots.size - 3).forEach { paneSnapshots.remove(it) }
+    }
 
     var goToPage by remember { mutableStateOf<(Int) -> Unit>({}) }
     var activePagerState by remember { mutableStateOf<androidx.compose.foundation.pager.PagerState?>(null) }
@@ -410,8 +429,26 @@ private fun ReaderContent(
             label = "chapterHandoff",
         ) { animatedChapterId ->
             key(animatedChapterId) {
+                val isCurrentPane = animatedChapterId == chapter.id
+                val savedSnapshot = if (isCurrentPane) null else paneSnapshots[animatedChapterId]
+                val paneChapter = savedSnapshot?.chapter ?: chapter
+                val panePageCount = savedSnapshot?.pageCount ?: pageCount
+                val panePagePaths = savedSnapshot?.pagePaths ?: state.pagePaths
+                val paneFailedPages = savedSnapshot?.failedPages ?: state.failedPages
+                val paneNextChapter = savedSnapshot?.nextChapter ?: state.nextChapter
+                val paneState = if (isCurrentPane) {
+                    state
+                } else {
+                    state.copy(
+                        chapter = paneChapter,
+                        pageCount = panePageCount,
+                        pagePaths = panePagePaths,
+                        failedPages = paneFailedPages,
+                        nextChapter = paneNextChapter,
+                    )
+                }
                 val isVertical = direction == ReadingDirection.VERTICAL
-                val targetPageCount = if (animatedChapterId == chapter.id) pageCount else chapter.pages.coerceAtLeast(1)
+                val targetPageCount = panePageCount.coerceAtLeast(1)
                 val pagerState = rememberPagerState(
                     initialPage = state.currentPage.coerceIn(0, targetPageCount),
                     pageCount = { targetPageCount + 1 },
@@ -486,7 +523,7 @@ private fun ReaderContent(
 
                 if (isVertical) {
                     VerticalPages(
-                        state = state,
+                        state = paneState,
                         model = model,
                         listState = listState,
                         onExit = onExit,
@@ -502,8 +539,8 @@ private fun ReaderContent(
                     ) { index ->
                         if (index == targetPageCount) {
                             EndCardPage(
-                                chapter = chapter,
-                                nextChapter = state.nextChapter,
+                                chapter = paneChapter,
+                                nextChapter = paneNextChapter,
                                 onNextChapter = { model.nextChapter() },
                                 onBackToDetails = {
                                     model.saveProgress(model.state.value.currentPage)
@@ -515,8 +552,8 @@ private fun ReaderContent(
                         } else {
                             ZoomablePageSlot(
                                 index = index,
-                                path = state.pagePaths[index],
-                                failed = index in state.failedPages,
+                                path = panePagePaths[index],
+                                failed = index in paneFailedPages,
                                 direction = direction,
                                 reducedMotion = reducedMotion,
                                 onLoadNeeded = { model.loadPageIfNeeded(index) },
@@ -555,6 +592,46 @@ private fun ReaderContent(
             onSliderChange = { value -> goToPage(value.roundToInt()) },
             reducedMotion = reducedMotion,
         )
+
+        if (state.error != null) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(
+                        start = 20.dp,
+                        end = 20.dp,
+                        bottom = if (state.chromeVisible) 96.dp else 24.dp,
+                    )
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(BacalahColors.Ink900)
+                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = state.error.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = BacalahColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { model.retry() }) {
+                    Text(
+                        text = "Retry",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BacalahColors.Ember,
+                    )
+                }
+                IconButton(onClick = { model.clearError() }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss error",
+                        tint = BacalahColors.TextSecondary,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -981,7 +1058,7 @@ private fun PageCounterPill(
                             scaleX = popScale.value
                             scaleY = popScale.value
                         }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
         }
@@ -1018,7 +1095,7 @@ private fun ChapterTitleToast(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
                     .background(BacalahColors.Ink900.copy(alpha = 0.92f))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text(
                     text = Labels.chapterHeading(chapter.volume, chapter.number, chapter.title),
@@ -1149,7 +1226,10 @@ private fun ReaderChrome(
                             text = "$shownPage / $pageCount",
                             style = MaterialTheme.typography.labelLarge,
                             color = BacalahColors.TextPrimary,
-                            modifier = Modifier.width(64.dp),
+                            maxLines = 1,
+                            modifier = Modifier
+                                .widthIn(min = 64.dp)
+                                .padding(end = 8.dp),
                         )
                         Slider(
                             value = dragValue
