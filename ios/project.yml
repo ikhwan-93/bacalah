@@ -36,6 +36,7 @@ targets:
           - $(inherited)
           - -framework
           - Core
+          - -lsqlite3
     preBuildScripts:
       - name: Build Core framework
         basedOnDependencyAnalysis: false
