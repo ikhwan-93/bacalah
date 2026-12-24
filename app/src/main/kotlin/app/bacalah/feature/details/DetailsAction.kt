@@ -1,0 +1,71 @@
+package app.bacalah.feature.details
+
+import app.bacalah.core.data.ChapterMerger
+import app.bacalah.core.data.ReadingProgress
+import app.bacalah.core.download.Download
+import app.bacalah.core.download.DownloadState
+import app.bacalah.core.model.Chapter
+import app.bacalah.core.model.ChapterId
+import app.bacalah.core.model.ChapterRow
+import app.bacalah.core.model.GroupId
+import app.bacalah.core.model.Tag
+
+sealed interface DetailsAction {
+    data class Start(val chapterId: ChapterId, val number: String?) : DetailsAction
+    data class Continue(val chapterId: ChapterId, val number: String?, val page: Int) : DetailsAction
+    data class ReadAgain(val chapterId: ChapterId) : DetailsAction
+    data object Unavailable : DetailsAction
+}
+
+/**
+ * The version of [row] a reader opens by default: the preferred group's version when present,
+ * otherwise the first readable version, or null when the row has no readable version.
+ */
+fun chosenChapter(row: ChapterRow, preferredGroups: List<GroupId>): Chapter? {
+    val readable = row.chapters.filter { it.readable }
+    if (readable.isEmpty()) return null
+    return ChapterMerger.pick(row.copy(chapters = readable), preferredGroups) ?: readable.first()
+}
+
+fun detailsAction(
+    rows: List<ChapterRow>,
+    progress: Map<ChapterId, ReadingProgress>,
+    preferredGroups: List<GroupId>,
+): DetailsAction {
+    val chosenRows = rows.mapIndexedNotNull { index, row ->
+        chosenChapter(row, preferredGroups)?.let { Triple(index, row, it) }
+    }
+    val first = chosenRows.firstOrNull() ?: return DetailsAction.Unavailable
+    val firstRow = first.second
+    val firstChapter = first.third
+
+    val lastProgress = progress.values.maxByOrNull { it.updatedAt }
+        ?: return DetailsAction.Start(firstChapter.id, firstRow.number)
+    val lastRowIndex = rows.indexOfFirst { row -> row.chapters.any { it.id == lastProgress.chapterId } }
+    if (lastRowIndex < 0) return DetailsAction.Start(firstChapter.id, firstRow.number)
+
+    if (!lastProgress.completed) {
+        val lastChosen = chosenRows.firstOrNull { it.first == lastRowIndex }?.third
+            ?: return DetailsAction.Start(firstChapter.id, firstRow.number)
+        return DetailsAction.Continue(lastChosen.id, rows[lastRowIndex].number, lastProgress.page)
+    }
+    val next = chosenRows.firstOrNull { it.first > lastRowIndex }
+        ?: return DetailsAction.ReadAgain(firstChapter.id)
+    return DetailsAction.Continue(next.third.id, next.second.number, 0)
+}
+
+/** Chosen readable chapters that do not already have a COMPLETED download. */
+fun chaptersToDownload(
+    rows: List<ChapterRow>,
+    preferredGroups: List<GroupId>,
+    downloads: Map<ChapterId, Download>,
+): List<ChapterId> =
+    rows.mapNotNull { chosenChapter(it, preferredGroups)?.id }
+        .distinct()
+        .filter { downloads[it]?.state != DownloadState.COMPLETED }
+
+/** True when a tag name marks a long-strip or web-comic series. */
+fun hasLongStripTag(tags: List<Tag>): Boolean = tags.any { tag ->
+    val name = tag.name.lowercase()
+    "long strip" in name || "web comic" in name
+}

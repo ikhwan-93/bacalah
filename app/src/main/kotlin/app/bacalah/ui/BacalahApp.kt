@@ -55,6 +55,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.bacalah.core.AppContainer
+import app.bacalah.core.model.MangaId
+import app.bacalah.feature.details.DetailsScreen
 import app.bacalah.feature.home.HomeScreen
 import app.bacalah.navigation.DetailsRoute
 import app.bacalah.navigation.HomeRoute
@@ -191,11 +193,19 @@ fun BacalahApp(container: AppContainer) {
                         )
                     }
                     composable<DetailsRoute> { entry ->
-                        DetailsScreenPlaceholder(
-                            route = entry.toRoute<DetailsRoute>(),
-                            animatedVisibilityScope = this,
-                            modifier = Modifier.padding(innerPadding),
-                        )
+                        val route = entry.toRoute<DetailsRoute>()
+                        val detailsAnimatedVisibilityScope = this
+                        Box(modifier = Modifier.padding(innerPadding)) {
+                            DetailsScreen(
+                                container = container,
+                                mangaId = MangaId(route.mangaId),
+                                animatedVisibilityScope = detailsAnimatedVisibilityScope,
+                                onBack = { navController.popBackStack() },
+                                onOpenReader = { mid, cid, page ->
+                                    navController.navigate(ReaderRoute(mid.value, cid.value, page))
+                                },
+                            )
+                        }
                     }
                     composable<ReaderRoute> { entry ->
                         ReaderScreenPlaceholder(
@@ -291,13 +301,6 @@ fun SettingsScreenPlaceholder(
     animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
 ) = ScreenPlaceholder("Settings", "Settings placeholder", modifier)
-
-@Composable
-fun DetailsScreenPlaceholder(
-    route: DetailsRoute,
-    animatedVisibilityScope: AnimatedVisibilityScope,
-    modifier: Modifier = Modifier,
-) = ScreenPlaceholder("Details", "Manga ${route.mangaId}", modifier)
 
 @Composable
 fun ReaderScreenPlaceholder(
