@@ -71,3 +71,79 @@ jobs:
           zip -qry Bacalah-0.1.0-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with: { name: bacalah-ios-ipa, path: Bacalah-0.1.0-unsigned.ipa }
+
+  ios-screenshots:
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.arch }}-2.5.0-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.arch }}-2.5.0-
+      - name: Select Xcode 26
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode*26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XCODE_APP" ]; then sudo xcode-select -s "$XCODE_APP"; fi
+          xcodebuild -version
+          if ! xcodebuild -showsdks | grep -q 'iphonesimulator'; then
+            echo "iPhoneSimulator SDK missing; installing the iOS platform for Xcode 26"
+            xcodebuild -downloadPlatform iOS || true
+          fi
+      - run: brew install xcodegen
+      - run: chmod +x gradlew
+      - name: Generate the Xcode project
+        run: xcodegen generate
+        working-directory: ios
+      - name: Pick an available iPhone simulator
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"], text=True)
+          devices = [d for group in json.loads(raw).get("devices", {}).values() for d in group if d.get("isAvailable", True)]
+          iphones = [d for d in devices if d.get("name", "").startswith("iPhone")]
+          chosen = None
+          for name in ("iPhone 17 Pro", "iPhone 16 Pro"):
+              chosen = next((d for d in iphones if d["name"] == name), None)
+              if chosen:
+                  break
+          if not chosen:
+              regular = [d for d in iphones if not any(s in d["name"] for s in ("Plus", "Max", "SE", "mini"))]
+              chosen = (regular or iphones or [None])[0]
+          if not chosen:
+              raise SystemExit("No available iPhone simulator found")
+          print("Selected simulator:", chosen["name"], chosen["udid"])
+          with open(os.environ["GITHUB_ENV"], "a") as fh:
+              fh.write(f"SIM_UDID={chosen['udid']}\nSIM_NAME={chosen['name']}\n")
+          PY
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project Bacalah.xcodeproj -scheme Bacalah -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+        working-directory: ios
+      - name: Capture tab screenshots
+        run: |
+          set -e
+          APP_PATH=$(find ios/build/Build/Products -maxdepth 2 -name "Bacalah.app" -type d | head -1)
+          test -n "$APP_PATH"
+          xcrun simctl boot "$SIM_UDID" || true
+          xcrun simctl bootstatus "$SIM_UDID" -b
+          xcrun simctl install "$SIM_UDID" "$APP_PATH"
+          mkdir -p screenshots
+          for tab in home library search settings; do
+            xcrun simctl terminate "$SIM_UDID" app.bacalah.ios || true
+            SIMCTL_CHILD_BACALAH_START_TAB=$tab xcrun simctl launch "$SIM_UDID" app.bacalah.ios
+            sleep 12
+            xcrun simctl io "$SIM_UDID" screenshot "screenshots/$tab.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bacalah-ios-screenshots
+          path: screenshots/
+          if-no-files-found: ignore
