@@ -21,4 +21,7 @@ object IosApp {
         onlineRoot = (NSHomeDirectory() + "/Library/Caches/bacalah-online").toPath(),
         downloadRoot = (NSHomeDirectory() + "/Documents/bacalah-downloads").toPath(),
     )
+
+    /** Wraps a container built by [createContainer] in the facade the Swift screens call. */
+    fun api(container: AppContainer): IosApi = IosApi(container)
 }
