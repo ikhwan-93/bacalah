@@ -1,7 +1,10 @@
 package app.bacalah.core.data
 
 import app.bacalah.core.FakeMangaDexApi
+import app.bacalah.core.LatestChaptersCall
 import app.bacalah.core.PageCall
+import app.bacalah.core.model.Chapter
+import app.bacalah.core.model.ChapterId
 import app.bacalah.core.model.ContentPolicy
 import app.bacalah.core.model.ContentRating
 import app.bacalah.core.model.Manga
@@ -14,6 +17,7 @@ import app.bacalah.core.network.MangaSearchFilters
 import app.bacalah.core.testSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -102,13 +106,19 @@ class BrowseTest {
         fake.latestUpdatesResults += latestPage
         val repository = HomeRepository(fake, testSettings(), clock = { currentTime })
 
+        val expectedLatest = LatestUpdatePage(
+            listOf(LatestUpdate(manga("latest"), null, null)),
+            latestPage.offset,
+            latestPage.total,
+        )
         assertEquals(popularPage, repository.popular())
-        assertEquals(latestPage, repository.latestUpdates())
+        assertEquals(expectedLatest, repository.latestUpdates())
         assertEquals(popularPage, repository.popular())
-        assertEquals(latestPage, repository.latestUpdates())
+        assertEquals(expectedLatest, repository.latestUpdates())
 
         assertEquals(listOf(PageCall(ContentPolicy.DEFAULT, 0, PAGE_SIZE)), fake.popularCalls)
         assertEquals(listOf(PageCall(ContentPolicy.DEFAULT, 0, PAGE_SIZE)), fake.latestUpdatesCalls)
+        assertEquals(1, fake.latestChaptersCalls.size)
     }
 
     @Test fun latest_updates_passes_its_own_policy_offset_and_limit() = runTest {
@@ -121,12 +131,65 @@ class BrowseTest {
 
         val result = repository.latestUpdates(offset = 40)
 
-        assertEquals(expected, result)
+        assertEquals(
+            LatestUpdatePage(listOf(LatestUpdate(manga("latest"), null, null)), expected.offset, expected.total),
+            result,
+        )
         assertEquals(
             PageCall(ContentPolicy(ContentPolicy.DEFAULT.ratings, listOf("es")), 40, PAGE_SIZE),
             fake.latestUpdatesCalls.single(),
         )
+        assertEquals(listOf(LatestChaptersCall(listOf(MangaId("latest")), "es", 100)), fake.latestChaptersCalls)
         assertTrue(fake.popularCalls.isEmpty())
+    }
+
+    @Test fun latest_updates_show_each_mangas_newest_chapter() = runTest {
+        val fake = FakeMangaDexApi()
+        fake.latestUpdatesResults += MangaPage(listOf(manga("a"), manga("b")), 0, 2)
+        fake.latestChaptersResults += listOf(
+            chapter("a-old", "a", "4", "2025-01-01T00:00:00Z"),
+            chapter("a-new", "a", "5", "2025-02-01T00:00:00Z"),
+            chapter("b-one", "b", "9", "2025-01-15T00:00:00Z"),
+        )
+        val page = HomeRepository(fake, testSettings()).latestUpdates()
+        assertEquals("5", page.items[0].chapterNumber)
+        assertEquals(Instant.parse("2025-02-01T00:00:00Z"), page.items[0].chapterPublishAt)
+        assertEquals("9", page.items[1].chapterNumber)
+    }
+
+    @Test fun latest_update_lookup_failure_falls_back_without_failing_the_page() = runTest {
+        val fake = FakeMangaDexApi()
+        fake.latestUpdatesResults += MangaPage(listOf(manga("a")), 0, 1)
+        fake.latestChaptersFailure = MangaDexException.Throttled(5)
+        val page = HomeRepository(fake, testSettings()).latestUpdates()
+        assertNull(page.items.single().chapterNumber)
+        assertNull(page.items.single().chapterPublishAt)
+    }
+
+    @Test fun latest_update_with_no_matching_chapter_has_null_chapter_fields() = runTest {
+        val fake = FakeMangaDexApi()
+        fake.latestUpdatesResults += MangaPage(listOf(manga("a")), 0, 1)
+        val page = HomeRepository(fake, testSettings()).latestUpdates()
+        assertEquals(LatestUpdate(manga("a"), null, null), page.items.single())
+        assertEquals(LatestChaptersCall(listOf(MangaId("a")), "en", 100), fake.latestChaptersCalls.single())
+    }
+
+    @Test fun empty_latest_updates_page_skips_chapter_lookup() = runTest {
+        val fake = FakeMangaDexApi()
+        fake.latestUpdatesResults += MangaPage(emptyList(), 0, 0)
+        val page = HomeRepository(fake, testSettings()).latestUpdates()
+        assertTrue(page.items.isEmpty())
+        assertTrue(fake.latestChaptersCalls.isEmpty())
+    }
+
+    @Test fun latest_updates_page_failure_propagates() = runTest {
+        val fake = FakeMangaDexApi()
+        val failure = MangaDexException.Network(null)
+        fake.failure = failure
+        val repository = HomeRepository(fake, testSettings())
+
+        assertSame(failure, failsWith<MangaDexException.Network> { repository.latestUpdates() })
+        assertTrue(fake.latestChaptersCalls.isEmpty())
     }
 
     @Test fun search_passes_query_filters_and_policy() = runTest {
@@ -313,28 +376,42 @@ class BrowseTest {
     }
 
     private fun page(id: String, offset: Int = 0) = MangaPage(
-        items = listOf(
-            Manga(
-                id = MangaId(id),
-                title = "Title $id",
-                altTitles = emptyList(),
-                description = null,
-                coverFileName = null,
-                authors = emptyList(),
-                artists = emptyList(),
-                tags = emptyList(),
-                status = PublicationStatus.ONGOING,
-                year = 2020,
-                contentRating = ContentRating.SAFE,
-                originalLanguage = "ja",
-                availableLanguages = listOf("en"),
-                lastVolume = null,
-                lastChapter = null,
-                updatedAt = Instant.parse("2025-02-16T14:35:54Z"),
-            ),
-        ),
+        items = listOf(manga(id)),
         offset = offset,
         total = 100,
+    )
+
+    private fun manga(id: String) = Manga(
+        id = MangaId(id),
+        title = "Title $id",
+        altTitles = emptyList(),
+        description = null,
+        coverFileName = null,
+        authors = emptyList(),
+        artists = emptyList(),
+        tags = emptyList(),
+        status = PublicationStatus.ONGOING,
+        year = 2020,
+        contentRating = ContentRating.SAFE,
+        originalLanguage = "ja",
+        availableLanguages = listOf("en"),
+        lastVolume = null,
+        lastChapter = null,
+        updatedAt = Instant.parse("2025-02-16T14:35:54Z"),
+    )
+
+    private fun chapter(id: String, mangaId: String, number: String?, publishAt: String) = Chapter(
+        id = ChapterId(id),
+        mangaId = MangaId(mangaId),
+        volume = null,
+        number = number,
+        title = null,
+        language = "en",
+        pages = 20,
+        publishAt = Instant.parse(publishAt),
+        externalUrl = null,
+        unavailable = false,
+        groups = emptyList(),
     )
 
     private suspend inline fun <reified T : Throwable> failsWith(block: suspend () -> Unit): T {

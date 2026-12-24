@@ -49,6 +49,22 @@ class KtorMangaDexApi(
             add("order[latestUploadedChapter]", "desc")
         }
 
+    override suspend fun latestChapters(mangaIds: List<MangaId>, language: String, limit: Int): List<Chapter> {
+        if (mangaIds.isEmpty()) return emptyList()
+        val url = ApiUrl("/chapter").apply {
+            addAll("manga[]", mangaIds.map { it.value })
+            add("translatedLanguage[]", language)
+            addAll("includes[]", listOf("scanlation_group"))
+            add("order[publishAt]", "desc")
+            add("limit", limit)
+        }.build()
+        val envelope = request(url) { client.get(it).body<PagedEnvelope<List<ChapterDto>>>() }
+        return envelope.data.mapNotNull { dto ->
+            val mangaId = dto.relationships.firstOrNull { it.type == "manga" }?.id ?: return@mapNotNull null
+            dto.toModel(MangaId(mangaId))
+        }
+    }
+
     override suspend fun search(
         filters: MangaSearchFilters,
         policy: ContentPolicy,

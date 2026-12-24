@@ -207,6 +207,32 @@ class KtorMangaDexApiTest {
         assertEquals(listOf(ScanlationGroup(GroupId("group-1"), "Group")), chapter.groups)
     }
 
+    @Test fun latest_chapters_queries_by_manga_language_and_publish_time() = runTest {
+        val api = api { respondJson(LATEST_CHAPTERS_JSON) }
+        val chapters = api.latestChapters(listOf(MangaId("manga-1"), MangaId("manga-2")), "en", 100)
+
+        val request = requests.single()
+        assertTrue(request.url.encodedPath.endsWith("/chapter"), request.url.toString())
+        val query = request.url.toString()
+        assertTrue(query.contains("manga[]=manga-1&manga[]=manga-2"), query)
+        assertTrue(query.contains("translatedLanguage[]=en"), query)
+        assertTrue(query.contains("order[publishAt]=desc"), query)
+        assertTrue(query.contains("limit=100"), query)
+        assertEquals(listOf("manga-1", "manga-2"), request.url.parameters.getAll("manga[]"))
+        assertEquals("en", request.url.parameters["translatedLanguage[]"])
+        assertEquals("desc", request.url.parameters["order[publishAt]"])
+        assertEquals("100", request.url.parameters["limit"])
+
+        assertEquals(listOf(MangaId("manga-1"), MangaId("manga-2")), chapters.map { it.mangaId })
+        assertEquals(listOf("162", "3"), chapters.map { it.number })
+    }
+
+    @Test fun latest_chapters_with_no_manga_ids_skips_request() = runTest {
+        val api = api { respondJson(LATEST_CHAPTERS_JSON) }
+        assertEquals(emptyList(), api.latestChapters(emptyList(), "en", 100))
+        assertTrue(requests.isEmpty())
+    }
+
     @Test fun chapter_not_found_returns_null() = runTest {
         val api = api { respondJson(NOT_FOUND_JSON, HttpStatusCode.NotFound) }
         assertNull(api.chapter(ChapterId("missing")))
@@ -446,6 +472,53 @@ class KtorMangaDexApiTest {
                   { "id": "manga-1", "type": "manga" }
                 ]
               }
+            }
+        """.trimIndent()
+
+        private val LATEST_CHAPTERS_JSON = """
+            {
+              "result": "ok",
+              "response": "collection",
+              "data": [
+                {
+                  "id": "chapter-a",
+                  "type": "chapter",
+                  "attributes": {
+                    "volume": "15",
+                    "chapter": "162",
+                    "title": null,
+                    "translatedLanguage": "en",
+                    "pages": 18,
+                    "publishAt": "2025-02-16T14:35:54+00:00",
+                    "externalUrl": null,
+                    "isUnavailable": false
+                  },
+                  "relationships": [
+                    { "id": "group-1", "type": "scanlation_group", "attributes": { "name": "Group" } },
+                    { "id": "manga-1", "type": "manga" }
+                  ]
+                },
+                {
+                  "id": "chapter-b",
+                  "type": "chapter",
+                  "attributes": {
+                    "volume": null,
+                    "chapter": "3",
+                    "title": null,
+                    "translatedLanguage": "en",
+                    "pages": 12,
+                    "publishAt": "2025-02-15T10:00:00+00:00",
+                    "externalUrl": null,
+                    "isUnavailable": false
+                  },
+                  "relationships": [
+                    { "id": "manga-2", "type": "manga" }
+                  ]
+                }
+              ],
+              "limit": 100,
+              "offset": 0,
+              "total": 2
             }
         """.trimIndent()
 

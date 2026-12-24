@@ -1,9 +1,19 @@
 package app.bacalah.core.data
 
 import app.bacalah.core.model.ContentPolicy
+import app.bacalah.core.model.Manga
 import app.bacalah.core.model.MangaPage
 import app.bacalah.core.network.MangaDexApi
+import app.bacalah.core.network.MangaDexException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlin.time.Instant
+
+data class LatestUpdate(val manga: Manga, val chapterNumber: String?, val chapterPublishAt: Instant?)
+
+data class LatestUpdatePage(val items: List<LatestUpdate>, val offset: Int, val total: Int) {
+    val hasMore: Boolean get() = offset + items.size < total
+}
 
 /** The home screen's popular and latest-updates lists, each cached briefly per offset and content policy. */
 class HomeRepository internal constructor(
@@ -14,7 +24,7 @@ class HomeRepository internal constructor(
     constructor(api: MangaDexApi, settings: SettingsRepository) : this(api, settings, monotonicClock())
 
     private val popularCache = TtlCache<PageKey, MangaPage>(clock = clock)
-    private val latestUpdatesCache = TtlCache<PageKey, MangaPage>(clock = clock)
+    private val latestUpdatesCache = TtlCache<PageKey, LatestUpdatePage>(clock = clock)
 
     suspend fun popular(offset: Int = 0): MangaPage {
         val policy = settings.contentPolicy.first()
@@ -23,10 +33,26 @@ class HomeRepository internal constructor(
         }
     }
 
-    suspend fun latestUpdates(offset: Int = 0): MangaPage {
+    suspend fun latestUpdates(offset: Int = 0): LatestUpdatePage {
         val policy = settings.contentPolicy.first()
         return latestUpdatesCache.getOrLoad(PageKey(policy, offset)) {
-            api.latestUpdates(policy, offset, PAGE_SIZE)
+            val mangaPage = api.latestUpdates(policy, offset, PAGE_SIZE)
+            if (mangaPage.items.isEmpty()) {
+                LatestUpdatePage(emptyList(), mangaPage.offset, mangaPage.total)
+            } else {
+                val chapters = try {
+                    api.latestChapters(mangaPage.items.map { it.id }, policy.languages.firstOrNull() ?: "en", 100)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: MangaDexException) {
+                    emptyList()
+                }
+                val items = mangaPage.items.map { manga ->
+                    val chapter = chapters.filter { it.mangaId == manga.id }.maxByOrNull { it.publishAt }
+                    LatestUpdate(manga, chapter?.number, chapter?.publishAt)
+                }
+                LatestUpdatePage(items, mangaPage.offset, mangaPage.total)
+            }
         }
     }
 

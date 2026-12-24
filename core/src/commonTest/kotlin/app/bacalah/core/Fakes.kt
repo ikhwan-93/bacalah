@@ -29,6 +29,8 @@ data class SearchCall(
 
 data class MangaCall(val ids: List<MangaId>, val language: String)
 
+data class LatestChaptersCall(val mangaIds: List<MangaId>, val language: String, val limit: Int)
+
 data class ChaptersCall(
     val mangaId: MangaId,
     val policy: ContentPolicy,
@@ -48,6 +50,10 @@ class FakeMangaDexApi : MangaDexApi {
 
     val latestUpdatesCalls = mutableListOf<PageCall>()
     var latestUpdatesResults = mutableListOf<MangaPage>()
+
+    val latestChaptersCalls = mutableListOf<LatestChaptersCall>()
+    var latestChaptersResults = mutableListOf<List<Chapter>>()
+    var latestChaptersFailure: MangaDexException? = null
 
     val searchCalls = mutableListOf<SearchCall>()
     var searchResults = mutableListOf<MangaPage>()
@@ -83,6 +89,12 @@ class FakeMangaDexApi : MangaDexApi {
         latestUpdatesCalls += PageCall(policy, offset, limit)
         failure?.let { throw it }
         return latestUpdatesResults.removeFirstOrNull() ?: MangaPage(emptyList(), offset, 0)
+    }
+
+    override suspend fun latestChapters(mangaIds: List<MangaId>, language: String, limit: Int): List<Chapter> {
+        latestChaptersCalls += LatestChaptersCall(mangaIds, language, limit)
+        latestChaptersFailure?.let { throw it }
+        return latestChaptersResults.removeFirstOrNull() ?: emptyList()
     }
 
     override suspend fun search(
