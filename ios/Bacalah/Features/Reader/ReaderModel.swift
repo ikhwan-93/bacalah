@@ -246,7 +246,8 @@ final class ReaderModel {
             self.inFlight.remove(index)
             if Task.isCancelled || self.stopped { return }
 
-            let decoded = res?.value.flatMap { path in autoreleasepool { UIImage(contentsOfFile: path) } }
+            let pathString = (res?.value as String?)
+            let decoded = pathString.flatMap { path in autoreleasepool { UIImage(contentsOfFile: path) } }
             if let image = decoded {
                 self.pageImages[index] = image
                 self.failedPages.remove(index)
