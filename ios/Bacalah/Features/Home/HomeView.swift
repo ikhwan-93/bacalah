@@ -404,9 +404,13 @@ private struct HeroCard: View {
         }
         .buttonStyle(PressScaleStyle())
         .scrollTransition(.interactive) { content, phase in
-            content
-                .scaleEffect(phase.isIdentity || reduceMotion ? 1 : 0.94)
-                .opacity(phase.isIdentity || reduceMotion ? 1 : 0.85)
+            if phase.isIdentity || reduceMotion {
+                content
+            } else {
+                content
+                    .scaleEffect(0.94)
+                    .opacity(0.85)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
