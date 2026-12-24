@@ -404,17 +404,28 @@ private struct HeroCard: View {
         }
         .buttonStyle(PressScaleStyle())
         .scrollTransition(.interactive) { content, phase in
-            if phase.isIdentity || reduceMotion {
-                content
-            } else {
-                content
-                    .scaleEffect(0.94)
-                    .opacity(0.85)
-            }
+            content
+                .scaleEffect(scale(for: phase))
+                .opacity(opacity(for: phase))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(.isButton)
+    }
+
+    /// Off-centre cards sit at 0.94 scale; Reduce Motion keeps them at rest. The branch is resolved in a local so the
+    /// transition body never touches the main-actor property inside a nonisolated autoclosure (`||` / `?:`).
+    private func scale(for phase: ScrollTransitionPhase) -> CGFloat {
+        if phase.isIdentity { return 1 }
+        let rest: CGFloat = reduceMotion ? 1 : 0.94
+        return rest
+    }
+
+    /// Off-centre cards sit at 0.85 opacity; Reduce Motion keeps them at full opacity.
+    private func opacity(for phase: ScrollTransitionPhase) -> Double {
+        if phase.isIdentity { return 1 }
+        let dimmed: Double = reduceMotion ? 0.85 : 1
+        return dimmed
     }
 
     private var meta: some View {
