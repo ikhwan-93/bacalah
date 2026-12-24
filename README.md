@@ -38,7 +38,7 @@ SKIE `0.10.16` does not support the pinned Kotlin `2.5.0` toolchain, so the SKIE
 
 ## CI deliverables and installing on your phone
 
-GitHub Actions runs the `build` workflow (`.github/workflows/build.yml`) on pushes (any branch), pull requests and manual dispatches (`workflow_dispatch`); installable deliverables below are produced by runs on `main`.
+GitHub Actions runs the `build` workflow (`.github/workflows/build.yml`) on pushes (any branch), pull requests and manual dispatches (`workflow_dispatch`); every successful run uploads the deliverables below (use a run on `main` for release builds).
 Open a run on GitHub -> **Actions** -> **build** and download the artifacts from the run summary.
 
 ### Android (`android-app` job -> `bacalah-android-apk`)
