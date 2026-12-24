@@ -73,4 +73,7 @@ internal fun StatisticsDto.toModel(mangaId: MangaId): MangaStatistics = MangaSta
     rating = rating?.bayesian,
     votes = rating?.distribution?.values?.sum(),
     follows = follows,
+    average = rating?.average,
+    distribution = rating?.distribution.orEmpty().mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap(),
+    comments = comments?.repliesCount,
 )

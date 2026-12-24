@@ -299,6 +299,18 @@ class KtorMangaDexApiTest {
         assertEquals(8.5, stats.rating)
         assertEquals(6, stats.votes)
         assertEquals(10L, stats.follows)
+        assertEquals(8.2, stats.average)
+        assertEquals(mapOf(1 to 1, 2 to 2, 10 to 3), stats.distribution)
+        assertEquals(4, stats.comments)
+    }
+
+    @Test fun statistics_without_distribution_or_comments_leave_them_null_and_empty() = runTest {
+        val api = api { respondJson("""{"result":"ok","statistics":{"manga-1":{"follows":1,"rating":{"bayesian":7.0}}}}""") }
+        val stats = api.statistics(listOf(MangaId("manga-1"))).getValue(MangaId("manga-1"))
+        assertNull(stats.average)
+        assertEquals(emptyMap(), stats.distribution)
+        assertNull(stats.comments)
+        assertNull(stats.votes)
     }
 
     @Test fun at_home_server_maps_base_url_hash_and_pages() = runTest {
@@ -510,7 +522,9 @@ class KtorMangaDexApiTest {
               "statistics": {
                 "manga-1": {
                   "follows": 10,
+                  "comments": { "repliesCount": 4 },
                   "rating": {
+                    "average": 8.2,
                     "bayesian": 8.5,
                     "distribution": { "1": 1, "2": 2, "10": 3 }
                   }

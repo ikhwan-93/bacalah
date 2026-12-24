@@ -79,8 +79,19 @@ internal data class ChapterAttributesDto(
 internal data class StatisticsEnvelope(val result: String, val statistics: Map<String, StatisticsDto>)
 
 @Serializable
-internal data class StatisticsDto(val rating: RatingDto? = null, val follows: Long)
+internal data class StatisticsDto(
+    val rating: RatingDto? = null,
+    val follows: Long,
+    val comments: CommentsDto? = null,
+)
+
+@Serializable
+internal data class CommentsDto(val repliesCount: Int? = null)
 
 /** The rating distribution is only sent for single-manga requests, so it is null for batch statistics. */
 @Serializable
-internal data class RatingDto(val bayesian: Double? = null, val distribution: Map<String, Int>? = null)
+internal data class RatingDto(
+    val bayesian: Double? = null,
+    val distribution: Map<String, Int>? = null,
+    val average: Double? = null,
+)

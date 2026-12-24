@@ -48,7 +48,15 @@ data class ChapterPage(val items: List<Chapter>, val offset: Int, val total: Int
 }
 
 /** [votes] is the sum of the rating distribution; it is null when MangaDex did not send a distribution. */
-data class MangaStatistics(val mangaId: MangaId, val rating: Double?, val votes: Int?, val follows: Long)
+data class MangaStatistics(
+    val mangaId: MangaId,
+    val rating: Double?,
+    val votes: Int?,
+    val follows: Long,
+    val average: Double? = null,
+    val distribution: Map<Int, Int> = emptyMap(),
+    val comments: Int? = null,
+)
 
 /**
  * Picks a localized value: the one for [language], else the English one, else any one that is present.
