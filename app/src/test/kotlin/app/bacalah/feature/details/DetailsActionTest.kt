@@ -135,6 +135,67 @@ class DetailsActionTest {
     }
 
     @Test
+    fun all_chosen_completed_with_equal_updated_at_offers_read_again() {
+        val rows = listOf(
+            row("1", "12", listOf(chapter("c12", "12"))),
+            row("1", "13", listOf(chapter("c13", "13"))),
+            row("1", "14", listOf(chapter("c14", "14"))),
+        )
+        val stamp = 500L
+        val progress = mapOf(
+            ChapterId("c12") to reading(ChapterId("c12"), page = 20, completed = true, updatedAt = stamp),
+            ChapterId("c13") to reading(ChapterId("c13"), page = 20, completed = true, updatedAt = stamp),
+            ChapterId("c14") to reading(ChapterId("c14"), page = 20, completed = true, updatedAt = stamp),
+        )
+        assertEquals(DetailsAction.ReadAgain(ChapterId("c12")), detailsAction(rows, progress, emptyList()))
+    }
+
+    @Test
+    fun all_chosen_completed_with_non_last_newest_updated_at_offers_read_again() {
+        val rows = listOf(
+            row("1", "12", listOf(chapter("c12", "12"))),
+            row("1", "13", listOf(chapter("c13", "13"))),
+            row("1", "14", listOf(chapter("c14", "14"))),
+        )
+        val progress = mapOf(
+            ChapterId("c12") to reading(ChapterId("c12"), page = 20, completed = true, updatedAt = 999),
+            ChapterId("c13") to reading(ChapterId("c13"), page = 20, completed = true, updatedAt = 500),
+            ChapterId("c14") to reading(ChapterId("c14"), page = 20, completed = true, updatedAt = 100),
+        )
+        assertEquals(DetailsAction.ReadAgain(ChapterId("c12")), detailsAction(rows, progress, emptyList()))
+    }
+
+    @Test
+    fun non_chosen_or_unmapped_progress_with_all_chosen_completed_offers_read_again() {
+        val rows = listOf(
+            row("1", "12", listOf(chapter("c12", "12"), chapter("other12", "12", group = "other"))),
+            row("1", "13", listOf(chapter("c13", "13"))),
+        )
+        val progress = mapOf(
+            ChapterId("c12") to reading(ChapterId("c12"), page = 20, completed = true, updatedAt = 100),
+            ChapterId("c13") to reading(ChapterId("c13"), page = 20, completed = true, updatedAt = 101),
+            ChapterId("other12") to reading(ChapterId("other12"), page = 5, completed = false, updatedAt = 999),
+            ChapterId("unmapped") to reading(ChapterId("unmapped"), page = 2, completed = false, updatedAt = 1000),
+        )
+        assertEquals(DetailsAction.ReadAgain(ChapterId("c12")), detailsAction(rows, progress, emptyList()))
+    }
+
+    @Test
+    fun unfinished_progress_ties_are_deterministic_by_row_order() {
+        val rows = listOf(
+            row("1", "10", listOf(chapter("c10", "10"))),
+            row("1", "11", listOf(chapter("c11", "11"))),
+        )
+        val p10 = reading(ChapterId("c10"), page = 3, completed = false, updatedAt = 500)
+        val p11 = reading(ChapterId("c11"), page = 7, completed = false, updatedAt = 500)
+        val forward = mapOf(ChapterId("c10") to p10, ChapterId("c11") to p11)
+        val reversed = mapOf(ChapterId("c11") to p11, ChapterId("c10") to p10)
+        val expected = DetailsAction.Continue(ChapterId("c10"), "10", 3)
+        assertEquals(expected, detailsAction(rows, forward, emptyList()))
+        assertEquals(expected, detailsAction(rows, reversed, emptyList()))
+    }
+
+    @Test
     fun long_strip_and_web_comic_tags_trigger_vertical_default() {
         assertTrue(hasLongStripTag(listOf(Tag("t1", "Long Strip", "format"))))
         assertTrue(hasLongStripTag(listOf(Tag("t2", "Web Comic", "format"))))

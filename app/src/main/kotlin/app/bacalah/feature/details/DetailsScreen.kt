@@ -1019,8 +1019,14 @@ private fun ChapterListItem(
     } else {
         groupLabel
     }
-    val isRead = metaChapter?.let { progressRead[it.id]?.completed == true } ?: false
-    val download = metaChapter?.let { downloads[it.id] }
+    val isRead = row.chapters.any { progressRead[it.id]?.completed == true }
+    val downloadStates = row.chapters.mapNotNull { downloads[it.id]?.state }
+    val downloadIndicator = when {
+        DownloadState.COMPLETED in downloadStates -> DownloadState.COMPLETED
+        DownloadState.DOWNLOADING in downloadStates || DownloadState.QUEUED in downloadStates -> DownloadState.DOWNLOADING
+        DownloadState.PAUSED in downloadStates || DownloadState.FAILED in downloadStates -> DownloadState.PAUSED
+        else -> null
+    }
 
     Row(
         modifier = modifier
@@ -1065,7 +1071,7 @@ private fun ChapterListItem(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             }
-            when (download?.state) {
+            when (downloadIndicator) {
                 DownloadState.COMPLETED -> {
                     Icon(
                         imageVector = Icons.Rounded.Download,

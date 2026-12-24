@@ -67,7 +67,7 @@ class HomeViewModelTest {
         val first = manga("m1")
         api.popularPages[0] = MangaPage(listOf(first, first), offset = 0, total = 1)
         api.latestPages[0] = MangaPage(listOf(first, manga("m2")), offset = 0, total = 2)
-        api.chaptersResult = listOf(chapter("c1", "m2", "162"))
+        api.chaptersResult = listOf(chapter("lc-m2", "m2", "162"))
         history.record(MangaId("m1"), ChapterId("ch9"), 4)
 
         val vm = HomeViewModel(home, history, settings)
@@ -174,6 +174,7 @@ class HomeViewModelTest {
         lastVolume = null,
         lastChapter = null,
         updatedAt = Instant.fromEpochMilliseconds(1_700_000_000_000L),
+        latestUploadedChapterId = "lc-$id",
     )
 
     private fun chapter(id: String, mangaId: String, number: String) = Chapter(
@@ -210,8 +211,8 @@ class HomeViewModelTest {
             return latestPages[offset] ?: MangaPage(emptyList(), offset, offset)
         }
 
-        override suspend fun latestChapters(mangaIds: List<MangaId>, language: String, limit: Int): List<Chapter> =
-            chaptersResult
+        override suspend fun latestChapters(chapterIds: List<ChapterId>, language: String, limit: Int): List<Chapter> =
+            chaptersResult.filter { it.id in chapterIds }
 
         override suspend fun search(filters: MangaSearchFilters, policy: ContentPolicy, offset: Int, limit: Int): MangaPage =
             MangaPage(emptyList(), offset, 0)

@@ -39,17 +39,27 @@ fun detailsAction(
     val firstRow = first.second
     val firstChapter = first.third
 
-    val lastProgress = progress.values.maxByOrNull { it.updatedAt }
-        ?: return DetailsAction.Start(firstChapter.id, firstRow.number)
-    val lastRowIndex = rows.indexOfFirst { row -> row.chapters.any { it.id == lastProgress.chapterId } }
-    if (lastRowIndex < 0) return DetailsAction.Start(firstChapter.id, firstRow.number)
-
-    if (!lastProgress.completed) {
-        val lastChosen = chosenRows.firstOrNull { it.first == lastRowIndex }?.third
-            ?: return DetailsAction.Start(firstChapter.id, firstRow.number)
-        return DetailsAction.Continue(lastChosen.id, rows[lastRowIndex].number, lastProgress.page)
+    if (chosenRows.all { (_, _, chosen) -> progress[chosen.id]?.completed == true }) {
+        return DetailsAction.ReadAgain(firstChapter.id)
     }
-    val next = chosenRows.firstOrNull { it.first > lastRowIndex }
+
+    val mapped = progress.values.mapNotNull { p ->
+        val rowIndex = rows.indexOfFirst { row -> row.chapters.any { c -> c.id == p.chapterId } }
+        if (rowIndex < 0) return@mapNotNull null
+        val chosen = chosenChapter(rows[rowIndex], preferredGroups) ?: return@mapNotNull null
+        Triple(rowIndex, chosen, p)
+    }
+    val byNewestThenRowOrder = compareByDescending<Triple<Int, Chapter, ReadingProgress>> { it.third.updatedAt }
+        .thenBy { it.first }
+
+    val unfinished = mapped.filter { !it.third.completed }.sortedWith(byNewestThenRowOrder).firstOrNull()
+    if (unfinished != null) {
+        return DetailsAction.Continue(unfinished.second.id, rows[unfinished.first].number, unfinished.third.page)
+    }
+
+    val lastCompleted = mapped.sortedWith(byNewestThenRowOrder).firstOrNull()
+        ?: return DetailsAction.Start(firstChapter.id, firstRow.number)
+    val next = chosenRows.firstOrNull { it.first > lastCompleted.first }
         ?: return DetailsAction.ReadAgain(firstChapter.id)
     return DetailsAction.Continue(next.third.id, next.second.number, 0)
 }
