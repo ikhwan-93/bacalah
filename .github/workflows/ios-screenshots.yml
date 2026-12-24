@@ -1,0 +1,89 @@
+name: ios-screenshots
+# Best-effort visual evidence (spec: "Best effort, not a gate"). Triggered only manually so
+# macOS queue timeouts never turn push runs red or compete with the release IPA build.
+on:
+  workflow_dispatch:
+
+jobs:
+  screenshots:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.arch }}-2.5.0-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.arch }}-2.5.0-
+      - name: Select Xcode 26
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode*26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XCODE_APP" ]; then sudo xcode-select -s "$XCODE_APP"; fi
+          xcodebuild -version
+          if ! xcodebuild -showsdks | grep -q 'iphonesimulator'; then
+            echo "iPhoneSimulator SDK missing; installing the iOS platform for Xcode 26"
+            xcodebuild -downloadPlatform iOS || true
+          fi
+      - run: brew install xcodegen
+      - run: chmod +x gradlew
+      - name: Generate the Xcode project
+        run: xcodegen generate
+        working-directory: ios
+      - name: Pick an available iOS 26+ iPhone simulator
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"], text=True)
+          pairs = []
+          for runtime, group in json.loads(raw).get("devices", {}).items():
+              m = re.search(r"iOS-(\d+)(?:-(\d+))?$", runtime)
+              major = int(m.group(1)) if m else 0
+              for d in group:
+                  if d.get("isAvailable", True) and d.get("name", "").startswith("iPhone") and major >= 26:
+                      pairs.append(d)
+          names = [d["name"] for d in pairs]
+          print("Available iOS 26+ iPhones:", ", ".join(names))
+          chosen = None
+          for name in ("iPhone 17 Pro", "iPhone 16 Pro"):
+              chosen = next((d for d in pairs if d["name"] == name), None)
+              if chosen:
+                  break
+          if not chosen:
+              regular = [d for d in pairs if not any(s in d["name"] for s in ("Plus", "Max", "SE", "mini"))]
+              chosen = (regular or pairs or [None])[0]
+          if not chosen:
+              raise SystemExit("No available iOS 26+ iPhone simulator found")
+          print("Selected simulator:", chosen["name"], chosen["udid"])
+          with open(os.environ["GITHUB_ENV"], "a") as fh:
+              fh.write(f"SIM_UDID={chosen['udid']}\n")
+          PY
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project Bacalah.xcodeproj -scheme Bacalah -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+        working-directory: ios
+      - name: Capture tab screenshots
+        run: |
+          set -e
+          APP_PATH=$(find ios/build/Build/Products -maxdepth 2 -name "Bacalah.app" -type d | head -1)
+          test -n "$APP_PATH"
+          xcrun simctl boot "$SIM_UDID" || true
+          xcrun simctl bootstatus "$SIM_UDID" -b
+          xcrun simctl install "$SIM_UDID" "$APP_PATH"
+          mkdir -p screenshots
+          for tab in home library search settings; do
+            xcrun simctl terminate "$SIM_UDID" app.bacalah.ios || true
+            SIMCTL_CHILD_BACALAH_START_TAB=$tab xcrun simctl launch "$SIM_UDID" app.bacalah.ios
+            sleep 12
+            xcrun simctl io "$SIM_UDID" screenshot "screenshots/$tab.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bacalah-ios-screenshots
+          path: screenshots/
+          if-no-files-found: ignore

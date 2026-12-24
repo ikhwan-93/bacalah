@@ -1,4 +1,4 @@
-# Bacalah
+﻿# Bacalah
 
 Bacalah is a personal [MangaDex](https://mangadex.org/) manga reader for Android and iOS. Adult content is hidden by default and can be toggled in Settings.
 
