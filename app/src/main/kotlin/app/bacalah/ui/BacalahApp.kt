@@ -1,6 +1,5 @@
 package app.bacalah.ui
 
-import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -12,13 +11,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
@@ -62,13 +59,13 @@ import app.bacalah.feature.home.HomeScreen
 import app.bacalah.feature.library.LibraryScreen
 import app.bacalah.feature.reader.ReaderScreen
 import app.bacalah.feature.search.SearchScreen
+import app.bacalah.feature.settings.SettingsScreen
 import app.bacalah.navigation.DetailsRoute
 import app.bacalah.navigation.HomeRoute
 import app.bacalah.navigation.LibraryRoute
 import app.bacalah.navigation.ReaderRoute
 import app.bacalah.navigation.SearchRoute
 import app.bacalah.navigation.SettingsRoute
-import app.bacalah.ui.components.SectionHeading
 import app.bacalah.ui.theme.BacalahColors
 import app.bacalah.ui.theme.LocalReducedMotion
 import app.bacalah.ui.theme.Motion
@@ -212,10 +209,20 @@ fun BacalahApp(container: AppContainer) {
                         }
                     }
                     composable<SettingsRoute> {
-                        SettingsScreenPlaceholder(
-                            animatedVisibilityScope = this,
-                            modifier = Modifier.padding(innerPadding),
-                        )
+                        Box(modifier = Modifier.padding(innerPadding)) {
+                            SettingsScreen(
+                                container = container,
+                                onOpenDownloads = {
+                                    // Avoid restoreState so a previously saved Library grid state cannot
+                                    // override LibraryRoute(showDownloads = true).
+                                    navController.navigate(LibraryRoute(showDownloads = true)) {
+                                        popUpTo(HomeRoute) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = false
+                                    }
+                                },
+                            )
+                        }
                     }
                     composable<DetailsRoute> { entry ->
                         val route = entry.toRoute<DetailsRoute>()
@@ -306,33 +313,5 @@ private fun BacalahBottomBar(
                 )
             }
         }
-    }
-}
-
-// Placeholder screens: Tasks 10-15 replace these bodies (or swap the call sites in BacalahApp) with
-// the real screens. Each receives its AnimatedVisibilityScope for shared-element transitions.
-
-@Composable
-fun SettingsScreenPlaceholder(
-    animatedVisibilityScope: AnimatedVisibilityScope,
-    modifier: Modifier = Modifier,
-) = ScreenPlaceholder("Settings", "Settings placeholder", modifier)
-
-@Composable
-private fun ScreenPlaceholder(
-    heading: String,
-    body: String,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(BacalahColors.Ink950)
-            .statusBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SectionHeading(text = heading)
-        Text(text = body, style = MaterialTheme.typography.bodyMedium, color = BacalahColors.TextSecondary)
     }
 }
