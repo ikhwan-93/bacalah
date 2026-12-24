@@ -59,6 +59,7 @@ import app.bacalah.core.model.MangaId
 import app.bacalah.feature.details.DetailsScreen
 import app.bacalah.feature.home.HomeScreen
 import app.bacalah.feature.library.LibraryScreen
+import app.bacalah.feature.search.SearchScreen
 import app.bacalah.navigation.DetailsRoute
 import app.bacalah.navigation.HomeRoute
 import app.bacalah.navigation.LibraryRoute
@@ -197,10 +198,16 @@ fun BacalahApp(container: AppContainer) {
                         }
                     }
                     composable<SearchRoute> {
-                        SearchScreenPlaceholder(
-                            animatedVisibilityScope = this,
-                            modifier = Modifier.padding(innerPadding),
-                        )
+                        val searchAnimatedVisibilityScope = this
+                        Box(modifier = Modifier.padding(innerPadding)) {
+                            SearchScreen(
+                                container = container,
+                                animatedVisibilityScope = searchAnimatedVisibilityScope,
+                                onOpenManga = { mangaId ->
+                                    navController.navigate(DetailsRoute(mangaId.value))
+                                },
+                            )
+                        }
                     }
                     composable<SettingsRoute> {
                         SettingsScreenPlaceholder(
@@ -299,12 +306,6 @@ private fun BacalahBottomBar(
 
 // Placeholder screens: Tasks 10-15 replace these bodies (or swap the call sites in BacalahApp) with
 // the real screens. Each receives its AnimatedVisibilityScope for shared-element transitions.
-
-@Composable
-fun SearchScreenPlaceholder(
-    animatedVisibilityScope: AnimatedVisibilityScope,
-    modifier: Modifier = Modifier,
-) = ScreenPlaceholder("Search", "Search placeholder", modifier)
 
 @Composable
 fun SettingsScreenPlaceholder(
