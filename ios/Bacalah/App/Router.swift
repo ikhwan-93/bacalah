@@ -95,8 +95,10 @@ final class Router {
     }
 }
 
-/// Shared zoom-transition namespace. Covers mark themselves with `.matchedTransitionSource(id: "cover-\(mangaId)",
-/// in: zoom)` and the Details destination uses `.navigationTransition(.zoom(sourceID: "cover-\(mangaId)", in: zoom))`.
+/// Shared zoom-transition namespace. Covers mark themselves with a per-surface unique ID
+/// (`Router.coverTransitionID(surface: "trending"|"latest"|"search"|"library", mangaId:)`, e.g.
+/// `"cover-trending-<id>"`) and pass it to `router.openDetails(id, transitionID:)`; the Details destination uses
+/// `.navigationTransition(.zoom(sourceID: router.coverTransitionID, in: zoom))`.
 private struct ZoomNamespaceKey: EnvironmentKey {
     static var defaultValue: Namespace.ID = Namespace().wrappedValue
 }
