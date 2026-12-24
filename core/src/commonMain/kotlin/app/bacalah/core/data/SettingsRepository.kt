@@ -3,23 +3,35 @@ package app.bacalah.core.data
 import app.bacalah.core.model.ContentPolicy
 import app.bacalah.core.model.GroupId
 import app.bacalah.core.model.ReadingDirection
+import app.bacalah.core.model.ScanlationGroup
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+data class PreferredGroup(val id: GroupId, val name: String?)
 
 class SettingsRepository(private val settings: Settings) {
+    private val json = Json { ignoreUnknownKeys = true }
     private val languageState = MutableStateFlow(settings.getStringOrNull(KEY_LANGUAGE) ?: DEFAULT_LANGUAGE)
     private val showAdultContentState = MutableStateFlow(settings.getBoolean(KEY_SHOW_ADULT_CONTENT, false))
     private val dataSaverState = MutableStateFlow(settings.getBoolean(KEY_DATA_SAVER, false))
     private val readingDirectionState = MutableStateFlow(readReadingDirection())
     private val preferredGroupsState = MutableStateFlow(readPreferredGroups())
+    private val preferredGroupNamesState = MutableStateFlow(readPreferredGroupNames())
 
     val language: Flow<String> = languageState
     val showAdultContent: Flow<Boolean> = showAdultContentState
     val dataSaver: Flow<Boolean> = dataSaverState
     val readingDirection: Flow<ReadingDirection> = readingDirectionState
     val preferredGroups: Flow<List<GroupId>> = preferredGroupsState
+    val preferredGroupsWithNames: Flow<List<PreferredGroup>> =
+        combine(preferredGroupsState, preferredGroupNamesState) { ids, names ->
+            ids.map { PreferredGroup(it, names[it.value]) }
+        }
 
     val contentPolicy: Flow<ContentPolicy> =
         combine(languageState, showAdultContentState) { language, showAdultContent ->
@@ -51,6 +63,34 @@ class SettingsRepository(private val settings: Settings) {
         preferredGroupsState.value = value
     }
 
+    suspend fun preferGroup(group: ScanlationGroup) {
+        val ids = listOf(group.id) + preferredGroupsState.value.filterNot { it == group.id }
+        val names = preferredGroupNamesState.value + (group.id.value to group.name)
+        persistPreferredGroups(ids, names)
+    }
+
+    suspend fun setPreferredGroupOrder(groups: List<PreferredGroup>) {
+        val currentNames = preferredGroupNamesState.value
+        val names = mutableMapOf<String, String>()
+        for (group in groups) {
+            val name = group.name ?: currentNames[group.id.value]
+            if (name != null) names[group.id.value] = name
+        }
+        persistPreferredGroups(groups.map { it.id }, names)
+    }
+
+    private fun persistPreferredGroups(ids: List<GroupId>, names: Map<String, String>) {
+        settings.putString(KEY_PREFERRED_GROUPS, ids.joinToString(",") { it.value })
+        settings.putString(KEY_PREFERRED_GROUP_NAMES, json.encodeToString(names))
+        preferredGroupsState.value = ids
+        preferredGroupNamesState.value = names
+    }
+
+    private fun readPreferredGroupNames(): Map<String, String> {
+        val stored = settings.getStringOrNull(KEY_PREFERRED_GROUP_NAMES) ?: return emptyMap()
+        return runCatching { json.decodeFromString<Map<String, String>>(stored) }.getOrDefault(emptyMap())
+    }
+
     private fun readReadingDirection(): ReadingDirection {
         val stored = settings.getStringOrNull(KEY_READING_DIRECTION) ?: return DEFAULT_READING_DIRECTION
         return ReadingDirection.entries.firstOrNull { it.name == stored } ?: DEFAULT_READING_DIRECTION
@@ -70,5 +110,6 @@ class SettingsRepository(private val settings: Settings) {
         const val KEY_DATA_SAVER = "data_saver"
         const val KEY_READING_DIRECTION = "reading_direction"
         const val KEY_PREFERRED_GROUPS = "preferred_groups"
+        const val KEY_PREFERRED_GROUP_NAMES = "preferred_group_names"
     }
 }

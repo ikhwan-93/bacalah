@@ -4,6 +4,7 @@ import app.bacalah.core.model.ContentPolicy
 import app.bacalah.core.model.ContentRating
 import app.bacalah.core.model.GroupId
 import app.bacalah.core.model.ReadingDirection
+import app.bacalah.core.model.ScanlationGroup
 import com.russhwolf.settings.MapSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -102,5 +103,52 @@ class SettingsRepositoryTest {
         val fresh = SettingsRepository(settings)
 
         assertEquals(ReadingDirection.RIGHT_TO_LEFT, fresh.readingDirection.first())
+    }
+
+    @Test fun prefer_group_prepends_renames_and_survives_reopen() = runTest {
+        val settings = MapSettings()
+        val repository = SettingsRepository(settings)
+        repository.preferGroup(ScanlationGroup(GroupId("g-b"), "Group B"))
+        repository.preferGroup(ScanlationGroup(GroupId("g-a"), "Group A"))
+
+        assertEquals(
+            listOf(PreferredGroup(GroupId("g-a"), "Group A"), PreferredGroup(GroupId("g-b"), "Group B")),
+            repository.preferredGroupsWithNames.first(),
+        )
+
+        repository.preferGroup(ScanlationGroup(GroupId("g-b"), "Group B Renamed"))
+        val reopened = SettingsRepository(settings)
+        assertEquals(
+            listOf(PreferredGroup(GroupId("g-b"), "Group B Renamed"), PreferredGroup(GroupId("g-a"), "Group A")),
+            reopened.preferredGroupsWithNames.first(),
+        )
+    }
+
+    @Test fun group_order_keeps_names_and_unknown_ids_have_null_names() = runTest {
+        val repository = SettingsRepository(MapSettings())
+        repository.setPreferredGroups(listOf(GroupId("g-old"), GroupId("g-new")))
+        assertEquals(
+            listOf(PreferredGroup(GroupId("g-old"), null), PreferredGroup(GroupId("g-new"), null)),
+            repository.preferredGroupsWithNames.first(),
+        )
+
+        repository.setPreferredGroupOrder(listOf(PreferredGroup(GroupId("g-new"), "New Group"), PreferredGroup(GroupId("g-old"), null)))
+
+        assertEquals(
+            listOf(PreferredGroup(GroupId("g-new"), "New Group"), PreferredGroup(GroupId("g-old"), null)),
+            repository.preferredGroupsWithNames.first(),
+        )
+        assertEquals(listOf(GroupId("g-new"), GroupId("g-old")), repository.preferredGroups.first())
+    }
+
+    @Test fun corrupt_preferred_group_names_fall_back_to_null_names() = runTest {
+        val settings = MapSettings()
+        settings.putString("preferred_group_names", "{not json")
+        settings.putString("preferred_groups", "g-a")
+
+        assertEquals(
+            listOf(PreferredGroup(GroupId("g-a"), null)),
+            SettingsRepository(settings).preferredGroupsWithNames.first(),
+        )
     }
 }
