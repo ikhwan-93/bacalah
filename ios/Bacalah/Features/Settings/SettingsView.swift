@@ -456,7 +456,7 @@ struct SettingsView: View {
                 .font(BacalahFont.body)
                 .foregroundStyle(BacalahColor.textPrimary)
             Spacer(minLength: 8)
-            Text(AppInfo.VERSION)
+            Text(AppInfo.shared.VERSION)
                 .font(BacalahFont.body)
                 .foregroundStyle(BacalahColor.textSecondary)
         }
