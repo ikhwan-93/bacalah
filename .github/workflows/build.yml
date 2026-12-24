@@ -45,9 +45,10 @@ jobs:
           restore-keys: konan-${{ runner.arch }}-2.5.0-
       - name: Select Xcode 26
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode*26*.app 2>/dev/null | head -1)
+          XCODE_APP=$(ls -d /Applications/Xcode*26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XCODE_APP" ]; then sudo xcode-select -s "$XCODE_APP"; fi
           xcodebuild -version
+          xcodebuild -showsdks | sed -n '1,40p'
       - run: brew install xcodegen
       - run: chmod +x gradlew
       - name: Generate the Xcode project
@@ -55,6 +56,10 @@ jobs:
         working-directory: ios
       - name: Build the app
         run: |
+          if ! xcodebuild -showsdks | grep -q 'iphoneos'; then
+            echo "iPhoneOS SDK missing; installing the iOS platform for Xcode 26"
+            xcodebuild -downloadPlatform iOS || true
+          fi
           xcodebuild -project Bacalah.xcodeproj -scheme Bacalah -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
