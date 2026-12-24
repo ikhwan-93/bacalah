@@ -6,3 +6,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "bacalah"
 include(":core")
+include(":app")
