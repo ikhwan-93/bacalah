@@ -127,6 +127,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+
 import kotlinx.coroutines.launch
 
 @Composable
@@ -441,8 +444,12 @@ private fun ReaderContent(
                     }
                 }
 
-                LaunchedEffect(pagerState, isVertical) {
+                LaunchedEffect(pagerState, isVertical, direction == ReadingDirection.RIGHT_TO_LEFT) {
                     if (!isVertical) {
+                        // Sync the newly active holder to the current page before collecting so switching
+                        // from vertical (or flipping RTL/LTR reverseLayout) never restores a stale pager page.
+                        val target = model.state.value.currentPage.coerceIn(0, targetPageCount)
+                        if (pagerState.currentPage != target) pagerState.scrollToPage(target)
                         snapshotFlow { pagerState.currentPage }
                             .distinctUntilChanged()
                             .collect { page -> model.onPageSettled(page) }
@@ -451,6 +458,13 @@ private fun ReaderContent(
 
                 LaunchedEffect(listState, isVertical) {
                     if (isVertical) {
+                        // Jump instantly to the current page and wait until LazyColumn has laid out that item
+                        // before collecting centre-page changes, so stale index 0 is never emitted or persisted.
+                        val target = model.state.value.currentPage.coerceIn(0, targetPageCount)
+                        listState.scrollToItem(target)
+                        snapshotFlow {
+                            listState.layoutInfo.visibleItemsInfo.any { it.index == target }
+                        }.filter { it }.first()
                         snapshotFlow {
                             val info = listState.layoutInfo
                             val centre = (info.viewportStartOffset + info.viewportEndOffset) / 2
@@ -1140,7 +1154,10 @@ private fun ReaderChrome(
                         Slider(
                             value = dragValue
                                 ?: state.currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)).toFloat(),
-                            onValueChange = { dragValue = it },
+                            onValueChange = {
+                                dragValue = it
+                                model.showChrome()
+                            },
                             onValueChangeFinished = {
                                 val target = dragValue?.roundToInt()
                                 dragValue = null
