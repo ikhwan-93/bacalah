@@ -404,28 +404,26 @@ private struct HeroCard: View {
         }
         .buttonStyle(PressScaleStyle())
         .scrollTransition(.interactive) { content, phase in
+            let scale = Self.scale(for: phase, reduceMotion: reduceMotion)
+            let opacity = Self.opacity(for: phase, reduceMotion: reduceMotion)
             content
-                .scaleEffect(scale(for: phase))
-                .opacity(opacity(for: phase))
+                .scaleEffect(scale)
+                .opacity(opacity)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(.isButton)
     }
 
-    /// Off-centre cards sit at 0.94 scale; Reduce Motion keeps them at rest. The branch is resolved in a local so the
-    /// transition body never touches the main-actor property inside a nonisolated autoclosure (`||` / `?:`).
-    private func scale(for phase: ScrollTransitionPhase) -> CGFloat {
-        if phase.isIdentity { return 1 }
-        let rest: CGFloat = reduceMotion ? 1 : 0.94
-        return rest
+    /// Off-centre cards sit at 0.94 scale and 0.85 opacity; Reduce Motion keeps them at rest. The transition closure
+    /// is `@Sendable` and nonisolated, so it reads the main-actor `reduceMotion` value from its captured `self`/local
+    /// and calls `nonisolated static` helpers — it never calls a main-actor method or captures one in an autoclosure.
+    private nonisolated static func scale(for phase: ScrollTransitionPhase, reduceMotion: Bool) -> CGFloat {
+        phase.isIdentity || reduceMotion ? 1 : 0.94
     }
 
-    /// Off-centre cards sit at 0.85 opacity; Reduce Motion keeps them at full opacity.
-    private func opacity(for phase: ScrollTransitionPhase) -> Double {
-        if phase.isIdentity { return 1 }
-        let dimmed: Double = reduceMotion ? 0.85 : 1
-        return dimmed
+    private nonisolated static func opacity(for phase: ScrollTransitionPhase, reduceMotion: Bool) -> Double {
+        phase.isIdentity || reduceMotion ? 1 : 0.85
     }
 
     private var meta: some View {
