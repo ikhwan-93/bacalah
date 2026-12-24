@@ -29,7 +29,7 @@ data class SearchCall(
 
 data class MangaCall(val ids: List<MangaId>, val language: String)
 
-data class LatestChaptersCall(val mangaIds: List<MangaId>, val language: String, val limit: Int)
+data class LatestChaptersCall(val chapterIds: List<ChapterId>, val language: String, val limit: Int)
 
 data class ChaptersCall(
     val mangaId: MangaId,
@@ -91,8 +91,8 @@ class FakeMangaDexApi : MangaDexApi {
         return latestUpdatesResults.removeFirstOrNull() ?: MangaPage(emptyList(), offset, 0)
     }
 
-    override suspend fun latestChapters(mangaIds: List<MangaId>, language: String, limit: Int): List<Chapter> {
-        latestChaptersCalls += LatestChaptersCall(mangaIds, language, limit)
+    override suspend fun latestChapters(chapterIds: List<ChapterId>, language: String, limit: Int): List<Chapter> {
+        latestChaptersCalls += LatestChaptersCall(chapterIds, language, limit)
         latestChaptersFailure?.let { throw it }
         return latestChaptersResults.removeFirstOrNull() ?: emptyList()
     }

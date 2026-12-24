@@ -32,6 +32,7 @@ data class Manga(
     val lastVolume: String?,
     val lastChapter: String?,
     val updatedAt: Instant,
+    val latestUploadedChapterId: String? = null,
 ) {
     val coverUrl: String?
         get() = coverUrl(256)

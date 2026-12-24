@@ -34,6 +34,7 @@ internal data class MangaAttributesDto(
     val availableTranslatedLanguages: List<String> = emptyList(),
     val lastVolume: String? = null,
     val lastChapter: String? = null,
+    val latestUploadedChapter: String? = null,
     val tags: List<TagDto> = emptyList(),
     @Serializable(with = InstantSerializer::class) val createdAt: Instant? = null,
     @Serializable(with = InstantSerializer::class) val updatedAt: Instant? = null,

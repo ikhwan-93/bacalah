@@ -139,22 +139,30 @@ class BrowseTest {
             PageCall(ContentPolicy(ContentPolicy.DEFAULT.ratings, listOf("es")), 40, PAGE_SIZE),
             fake.latestUpdatesCalls.single(),
         )
-        assertEquals(listOf(LatestChaptersCall(listOf(MangaId("latest")), "es", 100)), fake.latestChaptersCalls)
+        assertEquals(
+            listOf(LatestChaptersCall(listOf(ChapterId("latest-latest")), "es", 100)),
+            fake.latestChaptersCalls,
+        )
         assertTrue(fake.popularCalls.isEmpty())
     }
 
-    @Test fun latest_updates_show_each_mangas_newest_chapter() = runTest {
+    @Test fun latest_updates_pick_each_mangas_latest_uploaded_chapter_by_id() = runTest {
         val fake = FakeMangaDexApi()
         fake.latestUpdatesResults += MangaPage(listOf(manga("a"), manga("b")), 0, 2)
         fake.latestChaptersResults += listOf(
             chapter("a-old", "a", "4", "2025-01-01T00:00:00Z"),
-            chapter("a-new", "a", "5", "2025-02-01T00:00:00Z"),
-            chapter("b-one", "b", "9", "2025-01-15T00:00:00Z"),
+            chapter("a-other-newer", "a", "6", "2025-03-01T00:00:00Z"),
+            chapter("latest-a", "a", "5", "2025-02-01T00:00:00Z"),
+            chapter("latest-b", "b", "9", "2025-01-15T00:00:00Z"),
         )
         val page = HomeRepository(fake, testSettings()).latestUpdates()
         assertEquals("5", page.items[0].chapterNumber)
         assertEquals(Instant.parse("2025-02-01T00:00:00Z"), page.items[0].chapterPublishAt)
         assertEquals("9", page.items[1].chapterNumber)
+        assertEquals(
+            LatestChaptersCall(listOf(ChapterId("latest-a"), ChapterId("latest-b")), "en", 100),
+            fake.latestChaptersCalls.single(),
+        )
     }
 
     @Test fun latest_update_lookup_failure_falls_back_without_failing_the_page() = runTest {
@@ -171,7 +179,34 @@ class BrowseTest {
         fake.latestUpdatesResults += MangaPage(listOf(manga("a")), 0, 1)
         val page = HomeRepository(fake, testSettings()).latestUpdates()
         assertEquals(LatestUpdate(manga("a"), null, null), page.items.single())
-        assertEquals(LatestChaptersCall(listOf(MangaId("a")), "en", 100), fake.latestChaptersCalls.single())
+        assertEquals(LatestChaptersCall(listOf(ChapterId("latest-a")), "en", 100), fake.latestChaptersCalls.single())
+    }
+
+    @Test fun manga_without_latest_uploaded_chapter_id_has_null_fields_and_is_not_requested() = runTest {
+        val fake = FakeMangaDexApi()
+        fake.latestUpdatesResults += MangaPage(
+            listOf(manga("a", latestUploadedChapterId = null), manga("b")),
+            0,
+            2,
+        )
+        fake.latestChaptersResults += listOf(chapter("latest-b", "b", "9", "2025-01-15T00:00:00Z"))
+
+        val page = HomeRepository(fake, testSettings()).latestUpdates()
+
+        assertEquals(LatestUpdate(manga("a", latestUploadedChapterId = null), null, null), page.items[0])
+        assertEquals("9", page.items[1].chapterNumber)
+        assertEquals(LatestChaptersCall(listOf(ChapterId("latest-b")), "en", 100), fake.latestChaptersCalls.single())
+    }
+
+    @Test fun latest_updates_with_only_null_latest_chapter_ids_skip_chapter_lookup() = runTest {
+        val fake = FakeMangaDexApi()
+        val manga = manga("a", latestUploadedChapterId = null)
+        fake.latestUpdatesResults += MangaPage(listOf(manga), 0, 1)
+
+        val page = HomeRepository(fake, testSettings()).latestUpdates()
+
+        assertEquals(LatestUpdate(manga, null, null), page.items.single())
+        assertTrue(fake.latestChaptersCalls.isEmpty())
     }
 
     @Test fun empty_latest_updates_page_skips_chapter_lookup() = runTest {
@@ -381,7 +416,7 @@ class BrowseTest {
         total = 100,
     )
 
-    private fun manga(id: String) = Manga(
+    private fun manga(id: String, latestUploadedChapterId: String? = "latest-$id") = Manga(
         id = MangaId(id),
         title = "Title $id",
         altTitles = emptyList(),
@@ -398,6 +433,7 @@ class BrowseTest {
         lastVolume = null,
         lastChapter = null,
         updatedAt = Instant.parse("2025-02-16T14:35:54Z"),
+        latestUploadedChapterId = latestUploadedChapterId,
     )
 
     private fun chapter(id: String, mangaId: String, number: String?, publishAt: String) = Chapter(

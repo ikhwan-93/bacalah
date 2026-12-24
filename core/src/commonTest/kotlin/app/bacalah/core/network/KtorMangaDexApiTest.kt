@@ -207,23 +207,24 @@ class KtorMangaDexApiTest {
         assertEquals(listOf(ScanlationGroup(GroupId("group-1"), "Group")), chapter.groups)
     }
 
-    @Test fun latest_chapters_queries_by_manga_language_and_publish_time() = runTest {
+    @Test fun latest_chapters_queries_by_chapter_ids_and_language() = runTest {
         val api = api { respondJson(LATEST_CHAPTERS_JSON) }
-        val chapters = api.latestChapters(listOf(MangaId("manga-1"), MangaId("manga-2")), "en", 100)
+        val chapters = api.latestChapters(listOf(ChapterId("ch-1"), ChapterId("ch-2")), "en", 100)
 
         val request = requests.single()
         assertTrue(request.url.encodedPath.endsWith("/chapter"), request.url.toString())
         val query = request.url.toString()
-        assertFalse(query.contains("manga[]="), query)
         assertTrue(query.contains("translatedLanguage[]=en"), query)
-        assertTrue(query.contains("order[publishAt]=desc"), query)
         assertTrue(query.contains("limit=100"), query)
-        assertEquals(listOf("manga-1", "manga-2"), request.url.parameters.getAll("manga"))
+        assertFalse(query.contains("order[publishAt]"), query)
+        assertTrue(request.url.parameters.getAll("manga").orEmpty().isEmpty(), query)
+        assertTrue(request.url.parameters.getAll("manga[]").orEmpty().isEmpty(), query)
+        assertEquals(listOf("ch-1", "ch-2"), request.url.parameters.getAll("ids[]"))
         assertEquals("en", request.url.parameters["translatedLanguage[]"])
-        assertEquals("desc", request.url.parameters["order[publishAt]"])
         assertEquals("100", request.url.parameters["limit"])
 
         assertEquals(listOf(MangaId("manga-1"), MangaId("manga-2")), chapters.map { it.mangaId })
+        assertEquals(listOf("ch-1", "ch-2"), chapters.map { it.id.value })
         assertEquals(listOf("162", "3"), chapters.map { it.number })
     }
 
@@ -481,7 +482,7 @@ class KtorMangaDexApiTest {
               "response": "collection",
               "data": [
                 {
-                  "id": "chapter-a",
+                  "id": "ch-1",
                   "type": "chapter",
                   "attributes": {
                     "volume": "15",
@@ -499,7 +500,7 @@ class KtorMangaDexApiTest {
                   ]
                 },
                 {
-                  "id": "chapter-b",
+                  "id": "ch-2",
                   "type": "chapter",
                   "attributes": {
                     "volume": null,

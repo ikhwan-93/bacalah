@@ -32,7 +32,7 @@ interface MangaDexApi {
 
     suspend fun latestUpdates(policy: ContentPolicy, offset: Int, limit: Int): MangaPage
 
-    suspend fun latestChapters(mangaIds: List<MangaId>, language: String, limit: Int): List<Chapter>
+    suspend fun latestChapters(chapterIds: List<ChapterId>, language: String, limit: Int): List<Chapter>
 
     suspend fun search(filters: MangaSearchFilters, policy: ContentPolicy, offset: Int, limit: Int): MangaPage
 

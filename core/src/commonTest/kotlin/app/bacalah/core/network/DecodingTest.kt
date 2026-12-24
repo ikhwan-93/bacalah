@@ -45,6 +45,13 @@ class DecodingTest {
         assertEquals(listOf("es-la", "fr", "en", "pl"), manga.availableLanguages)
         assertEquals("1", manga.lastVolume)
         assertEquals("54", manga.lastChapter)
+        assertEquals("ec66e8e0-c7fd-4d91-af1f-359a868589c1", manga.latestUploadedChapterId)
+    }
+
+    @Test fun manga_without_latest_uploaded_chapter_maps_id_to_null() {
+        val json = MANGA_JSON.replace(Regex(",\\s*\"latestUploadedChapter\": \"ec66e8e0-c7fd-4d91-af1f-359a868589c1\""), "")
+        val manga = MangaDexJson.decodeFromString<ApiEnvelope<MangaDto>>(json).data.toModel("en")
+        assertNull(manga.latestUploadedChapterId)
     }
 
     @Test fun legacy_status_words_map_to_their_current_meaning() {
