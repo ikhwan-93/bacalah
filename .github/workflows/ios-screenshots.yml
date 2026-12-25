@@ -81,6 +81,18 @@ jobs:
             sleep 12
             xcrun simctl io "$SIM_UDID" screenshot "screenshots/$tab.png"
           done
+          # Details and Reader (debug-only launch env hooks; real MangaDex title/chapter with 17 EN pages).
+          xcrun simctl terminate "$SIM_UDID" app.bacalah.ios || true
+          SIMCTL_CHILD_BACALAH_OPEN_MANGA_ID=dc07afaa-643a-4bf4-a9d0-b21ecc101736 \
+            xcrun simctl launch "$SIM_UDID" app.bacalah.ios
+          sleep 18
+          xcrun simctl io "$SIM_UDID" screenshot "screenshots/details.png"
+          xcrun simctl terminate "$SIM_UDID" app.bacalah.ios || true
+          SIMCTL_CHILD_BACALAH_OPEN_READER_MANGA_ID=dc07afaa-643a-4bf4-a9d0-b21ecc101736 \
+            SIMCTL_CHILD_BACALAH_OPEN_READER_CHAPTER_ID=5a9d1282-9b6b-4853-b18e-396d54f0fc52 \
+            xcrun simctl launch "$SIM_UDID" app.bacalah.ios
+          sleep 22
+          xcrun simctl io "$SIM_UDID" screenshot "screenshots/reader.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

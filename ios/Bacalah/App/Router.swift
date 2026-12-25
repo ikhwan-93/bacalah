@@ -50,6 +50,16 @@ final class Router {
             default: break
             }
         }
+        // Debug/screenshot-only launch hooks (no-op in normal launches when env vars are absent).
+        if let mangaId = environment["BACALAH_OPEN_MANGA_ID"], !mangaId.isEmpty {
+            selectedTab = .home
+            coverTransitionID = Router.coverTransitionID(surface: "latest", mangaId: mangaId)
+            homePath = [.details(mangaId)]
+        }
+        if let mangaId = environment["BACALAH_OPEN_READER_MANGA_ID"], !mangaId.isEmpty,
+           let chapterId = environment["BACALAH_OPEN_READER_CHAPTER_ID"], !chapterId.isEmpty {
+            reader = ReaderTarget(mangaId: mangaId, chapterId: chapterId, page: 0)
+        }
     }
 
     /// Pushes Manga details inside the current tab's stack.
