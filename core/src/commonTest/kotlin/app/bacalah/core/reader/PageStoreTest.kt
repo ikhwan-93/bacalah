@@ -6,6 +6,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -128,7 +129,12 @@ class PageStoreTest {
         val online = PageKey.online(ChapterId("chapter-1"), "01.jpg")
         val downloaded = PageKey.downloaded(ChapterId("chapter-1"), "01.jpg")
 
-        assertEquals("online/chapter-1/01.jpg", online.value)
+        assertEquals("online/data/chapter-1/01.jpg", online.value)
+        assertEquals("online/data-saver/chapter-1/01.jpg", PageKey.online(ChapterId("chapter-1"), "01.jpg", dataSaver = true).value)
+        assertNotEquals(
+            PageKey.online(ChapterId("chapter-1"), "01.jpg", dataSaver = true).value,
+            online.value,
+        )
         assertEquals("downloaded/chapter-1/01.jpg", downloaded.value)
         assertTrue(online != downloaded)
     }
@@ -438,10 +444,10 @@ class PageStoreTest {
         store.put(second, bytes(10))
 
         store.remove(first)
-        assertTrue(fileSystem.metadataOrNull(root / "online" / "chapter-1")?.isDirectory == true)
+        assertTrue(fileSystem.metadataOrNull(root / "online" / "data" / "chapter-1")?.isDirectory == true)
 
         store.remove(second)
-        assertNull(fileSystem.metadataOrNull(root / "online" / "chapter-1"))
+        assertNull(fileSystem.metadataOrNull(root / "online" / "data" / "chapter-1"))
         assertTrue(fileSystem.exists(root))
         assertEquals(0L, store.totalBytes())
     }

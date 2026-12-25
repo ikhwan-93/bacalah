@@ -66,9 +66,11 @@ class FakeMangaDexApi : MangaDexApi {
 
     val statisticsCalls = mutableListOf<MangaId>()
     var statisticsResults = mutableListOf<MangaStatistics>()
+    var statisticsFailure: MangaDexException? = null
 
     val chaptersCalls = mutableListOf<ChaptersCall>()
     var chaptersResults = mutableListOf<ChapterPage>()
+    val chaptersFailuresByOffset = mutableMapOf<Int, MangaDexException>()
 
     val chapterCalls = mutableListOf<ChapterId>()
     var chapterResults = mutableListOf<Chapter?>()
@@ -123,6 +125,7 @@ class FakeMangaDexApi : MangaDexApi {
     override suspend fun statistics(mangaId: MangaId): MangaStatistics {
         statisticsCalls += mangaId
         failure?.let { throw it }
+        statisticsFailure?.let { throw it }
         return statisticsResults.removeFirstOrNull()
             ?: MangaStatistics(mangaId, rating = null, votes = null, follows = 0)
     }
@@ -135,6 +138,7 @@ class FakeMangaDexApi : MangaDexApi {
     ): ChapterPage {
         chaptersCalls += ChaptersCall(mangaId, policy, offset, limit)
         failure?.let { throw it }
+        chaptersFailuresByOffset[offset]?.let { throw it }
         return chaptersResults.removeFirstOrNull() ?: ChapterPage(emptyList(), offset, 0)
     }
 

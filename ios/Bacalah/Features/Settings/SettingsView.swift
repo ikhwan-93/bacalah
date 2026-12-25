@@ -206,16 +206,16 @@ struct SettingsView: View {
                             .frame(minHeight: 48)
                             .background(
                                 selected ? BacalahColor.ember : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                             )
-                            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleStyle())
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
             .padding(4)
-            .background(BacalahColor.ink800, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(BacalahColor.ink800, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -285,7 +285,7 @@ struct SettingsView: View {
                         symbol: "xmark",
                         label: "Remove group",
                         enabled: true,
-                        tint: BacalahColor.ember
+                        tint: BacalahColor.textSecondary
                     ) {
                         Task { await model.removeGroup(id: group.id) }
                     }
@@ -313,7 +313,7 @@ struct SettingsView: View {
                 .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle())
         .disabled(!enabled)
         .accessibilityLabel(label)
     }
@@ -408,7 +408,7 @@ struct SettingsView: View {
 
     private func importReportSheet(_ report: IosImportReport) -> some View {
         VStack(spacing: 16) {
-            Text("Import complete")
+            Text("Backup imported")
                 .font(BacalahFont.title)
                 .foregroundStyle(BacalahColor.textPrimary)
             Text("\(Int(report.addedLibraryEntries)) added, \(Int(report.updatedRecords)) updated")
@@ -428,7 +428,6 @@ struct SettingsView: View {
         .padding(.vertical, 24)
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
-        .presentationBackground(BacalahColor.ink900)
     }
 
     private func handleImportFile(_ url: URL) async {
@@ -476,7 +475,7 @@ struct SettingsView: View {
                 Spacer(minLength: 8)
                 Image(systemName: "arrow.up.right")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(BacalahColor.ember)
+                    .foregroundStyle(BacalahColor.textSecondary)
                     .accessibilityHidden(true)
             }
             .padding(16)
@@ -487,12 +486,11 @@ struct SettingsView: View {
     }
 
     private var aboutLicenceRow: some View {
-        Text("Type: Manrope (SIL Open Font License)")
+        Text("Typeface: Manrope — SIL Open Font License 1.1")
             .font(BacalahFont.caption)
-            .foregroundStyle(BacalahColor.textSecondary)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .padding(16)
-            .background(BacalahColor.ink900, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .foregroundStyle(BacalahColor.textTertiary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, -8)
     }
 }
 
@@ -510,7 +508,7 @@ private struct LanguageSheet: View {
                 .accessibilityAddTraits(.isHeader)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
                     ForEach(curatedSettingsLanguages, id: \.self) { code in
                         let selected = model.language == code
                         Button {
@@ -530,8 +528,11 @@ private struct LanguageSheet: View {
                             }
                             .padding(.horizontal, 16)
                             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                            .background(BacalahColor.ink800, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .background(
+                                selected ? BacalahColor.ink800 : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                         .buttonStyle(PressScaleStyle())
                         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -544,6 +545,5 @@ private struct LanguageSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(BacalahColor.ink900)
     }
 }

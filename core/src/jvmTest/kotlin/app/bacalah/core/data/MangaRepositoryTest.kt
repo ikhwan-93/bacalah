@@ -116,7 +116,7 @@ class MangaRepositoryTest {
         val settings = testSettings()
         settings.setLanguage("fr")
         settings.setShowAdultContent(true)
-        val stored = chapter("c-old", number = "0", groups = listOf(groupA), unavailable = true)
+        val stored = chapter("c-old", number = "0", groups = listOf(groupA), unavailable = true, language = "fr")
         storeChapter(db, stored, index = 0)
         val first = chapter("c1", volume = "1", number = "1", title = "Start", groups = listOf(groupA))
         val second = chapter("c2", volume = "1", number = "2", title = "Next", groups = listOf(groupB))
@@ -204,7 +204,9 @@ class MangaRepositoryTest {
             repository.chapters(mangaId).collect { emissions += it }
         }
 
-        assertSame(failure, error)
+        // flowOn(Dispatchers.Default) crosses a coroutine context boundary (debug stacktrace recovery may copy the instance).
+        assertTrue(error is MangaDexException.Network)
+        assertEquals(failure.message, error.message)
         assertEquals(listOf(emptyList<ChapterRow>()), emissions)
         assertEquals(1, fake.chaptersCalls.size)
     }
@@ -309,6 +311,83 @@ class MangaRepositoryTest {
         assertEquals(ContentRating.SUGGESTIVE, stored.contentRating)
         assertNull(repository.storedManga(MangaId("missing")))
         assertTrue(fake.mangaCalls.isEmpty())
+    }
+
+    @Test fun details_returns_manga_with_fallback_statistics_when_statistics_fail() = runTest {
+        val db = testDb()
+        val fake = FakeMangaDexApi()
+        val refreshed = manga(id = "manga-1", title = "Prisoner", coverFileName = "cover-1.png")
+        fake.mangaResults += listOf(refreshed)
+        fake.statisticsFailure = MangaDexException.Server(503, "stats down")
+        val repository = MangaRepository(fake, db, testSettings())
+
+        val details = repository.details(mangaId)
+
+        assertEquals(refreshed, details.manga)
+        assertEquals(MangaStatistics(mangaId, rating = null, votes = null, follows = 0L), details.statistics)
+        assertEquals("Prisoner", db.mangaQueries.selectMangaById("manga-1").executeAsOneOrNull()?.title)
+    }
+
+    @Test fun stored_chapters_reads_only_database_without_network() = runTest {
+        val db = testDb()
+        val fake = FakeMangaDexApi()
+        val repository = MangaRepository(fake, db, testSettings())
+        assertEquals(emptyList(), repository.storedChapters(mangaId))
+
+        val stored = chapter("c-local", number = "1")
+        storeChapter(db, stored, index = 0)
+        fake.failure = MangaDexException.Network(null)
+
+        assertEquals(ChapterMerger.merge(listOf(stored)), repository.storedChapters(mangaId))
+        assertTrue(fake.chaptersCalls.isEmpty())
+    }
+
+    @Test fun refresh_chapters_replaces_only_policy_languages_and_preserves_downloaded_chapters() = runTest {
+        val db = testDb()
+        val settings = testSettings()
+        settings.setLanguage("en")
+        val oldEn = chapter("c-en-old", number = "1", language = "en")
+        val downloadedEn = chapter("c-en-dl", number = "2", language = "en")
+        val otherId = chapter("c-id", number = "1", language = "id")
+        val otherFr = chapter("c-fr", number = "1", language = "fr")
+        listOf(oldEn, downloadedEn, otherId, otherFr).forEachIndexed { i, c -> storeChapter(db, c, index = i.toLong()) }
+        db.downloadQueries.insertDownloadIfAbsent(
+            chapterId = "c-en-dl",
+            mangaId = "manga-1",
+            state = "COMPLETED",
+            pagesTotal = 20L,
+            pagesDone = 20L,
+            pageFiles = null,
+            updatedAt = 1L,
+        )
+        val freshEn = chapter("c-en-new", number = "3", language = "en")
+        val fake = FakeMangaDexApi()
+        fake.chaptersResults += ChapterPage(listOf(freshEn), offset = 0, total = 1)
+        val repository = MangaRepository(fake, db, settings)
+
+        val rows = repository.refreshChapters(mangaId)
+
+        assertEquals(listOf("c-en-new"), rows.flatMap { r -> r.chapters.map { it.id.value } })
+        val storedIds = db.chapterQueries.selectChaptersByManga("manga-1").executeAsList().map { it.id }.toSet()
+        assertEquals(setOf("c-en-dl", "c-id", "c-fr", "c-en-new"), storedIds)
+    }
+
+    @Test fun refresh_chapters_mid_pagination_failure_never_deletes_stored_rows() = runTest {
+        val db = testDb()
+        val stored = chapter("c-stored", number = "1", language = "en")
+        storeChapter(db, stored, index = 0)
+        val pageOne = (1..500).map { chapter("c-p1-$it", number = it.toString(), language = "en") }
+        val failure = MangaDexException.Network(null)
+        val fake = FakeMangaDexApi()
+        fake.chaptersResults += ChapterPage(pageOne, offset = 0, total = 600)
+        fake.chaptersFailuresByOffset[500] = failure
+        val repository = MangaRepository(fake, db, testSettings())
+
+        val thrown = failsWith<MangaDexException.Network> { repository.refreshChapters(mangaId) }
+
+        assertSame(failure, thrown)
+        assertEquals(listOf(0, 500), fake.chaptersCalls.map { it.offset })
+        assertEquals(listOf("c-stored"), db.chapterQueries.selectChaptersByManga("manga-1").executeAsList().map { it.id })
     }
 
     private fun manga(

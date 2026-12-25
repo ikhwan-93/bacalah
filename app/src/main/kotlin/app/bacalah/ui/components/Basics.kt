@@ -113,17 +113,26 @@ fun Pill(
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(background)
             .then(clickModifier)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .height(48.dp)
+            .padding(vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            color = contentColor,
-        )
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(background)
+                .height(40.dp)
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -133,8 +142,8 @@ fun TagPill(text: String, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(CircleShape)
             .background(BacalahColors.Ink800)
-            .heightIn(min = 28.dp)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .height(28.dp)
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

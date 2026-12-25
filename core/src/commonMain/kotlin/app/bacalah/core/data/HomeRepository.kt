@@ -10,10 +10,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlin.time.Instant
 
+private const val MAX_PAGE_OFFSET = 10_000
+
 data class LatestUpdate(val manga: Manga, val chapterNumber: String?, val chapterPublishAt: Instant?)
 
 data class LatestUpdatePage(val items: List<LatestUpdate>, val offset: Int, val total: Int) {
-    val hasMore: Boolean get() = offset + items.size < total
+    val hasMore: Boolean get() = offset + items.size < total && offset + items.size < MAX_PAGE_OFFSET
 }
 
 /** The home screen's popular and latest-updates lists, each cached briefly per offset and content policy. */
@@ -43,6 +45,7 @@ class HomeRepository internal constructor(
                 LatestUpdatePage(mangaPage.items.map { LatestUpdate(it, null, null) }, mangaPage.offset, mangaPage.total)
             } else {
                 val chapters = try {
+                    // Lookup by exact global newest chapter ids: never filtered by language or rating in the API call.
                     api.latestChapters(requestedIds.map(::ChapterId), policy.languages.firstOrNull() ?: "en", 100)
                 } catch (e: CancellationException) {
                     throw e

@@ -25,10 +25,20 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Receives each value a Kotlin flow emits; Task 18 feeds it typed `IosListener`s from Swift. */
 interface IosListener {
     fun onValue(value: Any?)
+}
+
+/**
+ * Optional companion protocol for [IosListener]. When a Swift listener conforms to both, [watchOnMain] reports a
+ * flow failure through [onError] (with the user-facing [Labels.errorMessage] text) before the collection stops.
+ * Kept separate from [IosListener] so existing [IosListener] conformances never break.
+ */
+interface IosErrorListener {
+    fun onError(message: String)
 }
 
 /** Cancels one flow subscription. */
@@ -39,7 +49,13 @@ class CancelHandle internal constructor(private val job: Job) {
 internal fun <T> watchOnMain(flow: Flow<T>, listener: IosListener): CancelHandle =
     CancelHandle(
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
-            flow.collect { listener.onValue(it) }
+            try {
+                flow.collect { listener.onValue(it) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                if (listener is IosErrorListener) listener.onError(Labels.errorMessage(failure))
+            }
         },
     )
 
@@ -178,7 +194,7 @@ class IosApi internal constructor(private val app: AppContainer) {
         IosResult(null, Labels.errorMessage(failure))
     }
 
-    /** The currently stored chapter rows for [mangaId], or an empty list when loading them fails. */
+    /** The currently stored chapter rows for [mangaId], or an empty list when loading them fails. Reads local DB only. */
     suspend fun chapterRows(mangaId: String): List<IosChapterRow> =
         currentRows(mangaId)?.map { it.toIos() }.orEmpty()
 
@@ -245,17 +261,20 @@ class IosApi internal constructor(private val app: AppContainer) {
     }
 
     /**
-     * Marks every chapter row's chosen version read or unread. Each row's readable chapters are passed through
-     * [ChapterMerger.pick] with the preferred groups, falling back to the row's first readable version.
+     * Marks every chapter row's chosen version read or unread. Prefers freshly refreshed rows (with a bounded
+     * timeout, falling back to stored rows) so a fresh install does not pass an empty list. Each row's readable
+     * chapters are passed through [ChapterMerger.pick] with the preferred groups, which falls back to the first
+     * readable version.
      */
     suspend fun setSeriesRead(mangaId: String, read: Boolean) {
-        val rows = app.manga.chapters(MangaId(mangaId)).first()
+        val id = MangaId(mangaId)
+        val rows = freshOrStoredRows(id)
         val preferred = app.settings.preferredGroups.first()
         val chosen = rows.mapNotNull { row ->
             val readable = row.copy(chapters = row.chapters.filter { it.readable })
-            (ChapterMerger.pick(readable, preferred) ?: readable.chapters.firstOrNull())?.id
-        }
-        app.library.setChaptersRead(MangaId(mangaId), chosen, read)
+            ChapterMerger.pick(readable, preferred)?.id
+        }.distinct()
+        app.library.setChaptersRead(id, chosen, read)
     }
 
     suspend fun enqueueDownload(mangaId: String, chapterIds: List<String>) {
@@ -330,7 +349,7 @@ class IosApi internal constructor(private val app: AppContainer) {
      * current rows, resolved to that exact chapter (no second pick). Null chapter with a null error when there is none.
      */
     suspend fun nextChapter(mangaId: String, chapterId: String): IosNextChapter = try {
-        val rows = app.manga.chapters(MangaId(mangaId)).first()
+        val rows = freshOrStoredRows(MangaId(mangaId))
         val nextId = app.reader.nextChapterId(ChapterId(chapterId), rows)
         val next = nextId?.let { id -> rows.firstNotNullOfOrNull { row -> row.chapters.firstOrNull { it.id == id } } }
         IosNextChapter(next?.toIos(), null)
@@ -343,7 +362,7 @@ class IosApi internal constructor(private val app: AppContainer) {
     /** Starts loading the next chapter's first pages in the background; failures are ignored. */
     suspend fun prefetchNext(mangaId: String, chapterId: String) {
         try {
-            val rows = app.manga.chapters(MangaId(mangaId)).first()
+            val rows = freshOrStoredRows(MangaId(mangaId))
             val nextId = app.reader.nextChapterId(ChapterId(chapterId), rows) ?: return
             app.reader.prefetchNextChapter(MangaId(mangaId), nextId)
         } catch (cancelled: CancellationException) {
@@ -353,17 +372,40 @@ class IosApi internal constructor(private val app: AppContainer) {
         }
     }
 
-    /** The current stored rows; null when loading the flow's first value fails so callers can tell failure from empty. */
+    /** The current stored rows from the local database; null when reading fails. Never calls the network. */
     private suspend fun currentRows(mangaId: String): List<ChapterRow>? = try {
-        app.manga.chapters(MangaId(mangaId)).first()
+        app.manga.storedChapters(MangaId(mangaId))
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Throwable) {
         null
     }
 
+    /**
+     * Tries a network refresh of the chapter feed first so cold-start lookups see fresh rows, and falls back to the
+     * stored database rows on error or after [FRESH_ROWS_TIMEOUT_MS]. [refreshChapters] never mutates the database
+     * when its network fetch fails.
+     */
+    private suspend fun freshOrStoredRows(mangaId: MangaId): List<ChapterRow> {
+        val stored = app.manga.storedChapters(mangaId)
+        val fresh = withTimeoutOrNull(FRESH_ROWS_TIMEOUT_MS) {
+            try {
+                app.manga.refreshChapters(mangaId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        return fresh ?: stored
+    }
+
     private fun publicationStatus(token: String): PublicationStatus? {
         val normalized = token.trim()
         return PublicationStatus.entries.firstOrNull { it.name == normalized || it.wire == normalized.lowercase() }
+    }
+
+    private companion object {
+        const val FRESH_ROWS_TIMEOUT_MS: Long = 12_000L
     }
 }

@@ -10,7 +10,7 @@ private struct DetailsScrollOffsetKey: PreferenceKey {
 
 /// Minimal wrapping layout for genre pills so long tag names wrap instead of overflowing the header column.
 private struct GenreFlowLayout: Layout {
-    var spacing: CGFloat = 6
+    var spacing: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
@@ -57,6 +57,7 @@ struct DetailsView: View {
 
     @State private var model: DetailsModel
     @State private var scrollOffset: CGFloat = 0
+    @State private var scrollRestMinY: CGFloat? = nil
     @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -95,8 +96,8 @@ struct DetailsView: View {
 
     @ViewBuilder
     private func screenContent(model: DetailsModel) -> some View {
-        if let details = model.details {
-            loadedContent(details: details, model: model)
+        if let manga = model.displayManga {
+            loadedContent(manga: manga, details: model.details, model: model)
         } else if model.loadError != nil {
             VStack {
                 Spacer()
@@ -115,61 +116,82 @@ struct DetailsView: View {
     }
 
     private func topGlassBar(model: DetailsModel) -> some View {
-        GlassEffectContainer {
-            HStack(spacing: 12) {
-                GlassSurface(cornerRadius: 24) {
-                    Button {
-                        var path = router.path
-                        if !path.isEmpty {
-                            path.removeLast()
-                            router.path = path
+        let barOpacity = min(1, max(0, scrollOffset / 140))
+        let titleOpacity = min(1, max(0, (scrollOffset - 110) / 60))
+        return ZStack {
+            BacalahColor.ink950
+                .opacity(barOpacity)
+                .allowsHitTesting(false)
+
+            if let title = model.displayManga?.title {
+                Text(title)
+                    .font(BacalahFont.body)
+                    .foregroundStyle(BacalahColor.textPrimary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .padding(.leading, 80)
+                    .padding(.trailing, 140)
+                    .opacity(titleOpacity)
+                    .allowsHitTesting(false)
+            }
+
+            GlassEffectContainer {
+                HStack(spacing: 12) {
+                    GlassSurface(cornerRadius: 24, circle: true) {
+                        Button {
+                            var path = router.path
+                            if !path.isEmpty {
+                                path.removeLast()
+                                router.path = path
+                            }
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(BacalahColor.textPrimary)
+                                .frame(width: 48, height: 48)
+                                .contentShape(Circle())
                         }
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(BacalahColor.textPrimary)
-                            .frame(width: 48, height: 48)
-                            .contentShape(Circle())
+                        .buttonStyle(PressScaleStyle())
+                        .accessibilityLabel("Back")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Back")
-                }
 
-                Spacer(minLength: 0)
+                    Spacer(minLength: 0)
 
-                GlassSurface(cornerRadius: 24) {
-                    ShareLink(item: mangaURL) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(BacalahColor.textPrimary)
-                            .frame(width: 48, height: 48)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Share")
-                }
-
-                GlassSurface(cornerRadius: 24) {
-                    Button {
-                        if model.inLibrary {
-                            model.statusSheetOpen = true
-                        } else {
-                            Task { await model.addToLibrary() }
+                    GlassSurface(cornerRadius: 24, circle: true) {
+                        ShareLink(item: mangaURL) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(BacalahColor.textPrimary)
+                                .frame(width: 48, height: 48)
+                                .contentShape(Circle())
                         }
-                    } label: {
-                        Image(systemName: model.inLibrary ? "bookmark.fill" : "bookmark")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(model.inLibrary ? BacalahColor.ember : BacalahColor.textPrimary)
-                            .frame(width: 48, height: 48)
-                            .contentShape(Circle())
+                        .buttonStyle(PressScaleStyle())
+                        .accessibilityLabel("Share")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(model.inLibrary ? "Library status" : "Add to library")
+
+                    GlassSurface(cornerRadius: 24, circle: true) {
+                        Button {
+                            if model.inLibrary {
+                                model.statusSheetOpen = true
+                            } else {
+                                Task { await model.addToLibrary() }
+                            }
+                        } label: {
+                            Image(systemName: model.inLibrary ? "bookmark.fill" : "bookmark")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(model.inLibrary ? BacalahColor.ember : BacalahColor.textPrimary)
+                                .frame(width: 48, height: 48)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(PressScaleStyle())
+                        .accessibilityLabel(model.inLibrary ? "Library status" : "Add to library")
+                    }
                 }
+                .padding(.horizontal, 20)
             }
         }
-        .padding(.horizontal, 20)
         .padding(.top, 4)
+        .padding(.bottom, 4)
         .frame(maxWidth: .infinity, alignment: .top)
     }
 
@@ -211,19 +233,55 @@ struct DetailsView: View {
 
     // MARK: - Loaded header + pinned tabs
 
-    private func loadedContent(details: IosMangaDetails, model: DetailsModel) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            headerSection(details: details, model: model)
-            tabsBar(model: model)
-            tabContent(model: model)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    private func loadedContent(manga: IosManga, details: IosMangaDetails?, model: DetailsModel) -> some View {
+        ZStack {
+            if model.tab == .chapters {
+                chaptersScroll(manga: manga, details: details, model: model)
+                    .transition(.opacity)
+            } else {
+                detailsScroll(manga: manga, details: details, model: model)
+                    .transition(.opacity)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.effects, value: model.tab)
+        .onChange(of: model.tab) { _, _ in
+            scrollRestMinY = nil
+            scrollOffset = 0
+        }
     }
 
-    private func headerSection(details: IosMangaDetails, model: DetailsModel) -> some View {
-        let manga = details.manga
-        return VStack(alignment: .leading, spacing: 14) {
+    private func detailsScrollContainer<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                content()
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear.frame(height: 56).allowsHitTesting(false)
+        }
+        .coordinateSpace(name: "detailsScroll")
+        .onPreferenceChange(DetailsScrollOffsetKey.self) { value in
+            if scrollRestMinY == nil { scrollRestMinY = value }
+            scrollOffset = max(0, (scrollRestMinY ?? value) - value)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var scrollSentinel: some View {
+        GeometryReader { geo in
+            Color.clear.preference(
+                key: DetailsScrollOffsetKey.self,
+                value: geo.frame(in: .named("detailsScroll")).minY
+            )
+        }
+    }
+
+    private func headerSection(manga: IosManga, details: IosMangaDetails?, model: DetailsModel) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 16) {
                 CoverImage(url: manga.coverUrlLarge, radius: 16)
                     .frame(width: 112, height: 160)
@@ -256,7 +314,7 @@ struct DetailsView: View {
                         if let year = manga.year {
                             Text("· \(Int(year.int32Value))")
                         }
-                        if let ratingValue = (details.average ?? details.rating)?.doubleValue {
+                        if let details, let ratingValue = (details.average ?? details.rating)?.doubleValue {
                             Text("·")
                             Image(systemName: "star.fill")
                                 .font(.system(size: 10, weight: .semibold))
@@ -264,6 +322,7 @@ struct DetailsView: View {
                                 .accessibilityHidden(true)
                             Text(IosFormat.shared.decimal(value: ratingValue))
                                 .foregroundStyle(BacalahColor.textPrimary)
+                                .monospacedDigit()
                         }
                     }
                     .font(BacalahFont.caption)
@@ -273,9 +332,9 @@ struct DetailsView: View {
                     let genres = manga.tags.filter { $0.group == "genre" }
                     let displayedGenres = Array((genres.isEmpty ? manga.tags : genres).prefix(3))
                     if !displayedGenres.isEmpty {
-                        GenreFlowLayout(spacing: 6) {
+                        GenreFlowLayout(spacing: 8) {
                             ForEach(displayedGenres, id: \.id) { tag in
-                                Pill(text: tag.name)
+                                TagPill(text: tag.name)
                             }
                         }
                     }
@@ -285,15 +344,16 @@ struct DetailsView: View {
             actionRow(model: model)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 60)
-        .padding(.bottom, 14)
+        .padding(.top, 16)
+        .padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             backdrop(url: manga.coverUrlLarge)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, -96)
                 .clipped()
-                .ignoresSafeArea(edges: .top)
         )
+        .clipped()
     }
 
     private func backdrop(url: String?) -> some View {
@@ -302,9 +362,15 @@ struct DetailsView: View {
             CoverImage(url: url, radius: 0)
                 .scaleEffect(1.25)
                 .blur(radius: 40)
-                .opacity(0.45)
+                .opacity(0.4)
             RadialGradient(
-                colors: [BacalahColor.ember.opacity(0.28), BacalahColor.ember.opacity(0)],
+                colors: [BacalahColor.tealBloom.opacity(0.5), BacalahColor.tealBloom.opacity(0)],
+                center: .topLeading,
+                startRadius: 10,
+                endRadius: 300
+            )
+            RadialGradient(
+                colors: [BacalahColor.ember.opacity(0.16), BacalahColor.ember.opacity(0)],
                 center: .topTrailing,
                 startRadius: 10,
                 endRadius: 260
@@ -314,10 +380,9 @@ struct DetailsView: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-            // Backdrop settles into a solid ground bar as the chapter list scrolls underneath.
             BacalahColor.ink950.opacity(min(1, max(0, scrollOffset) / 180))
         }
-        .offset(y: reduceMotion ? 0 : min(scrollOffset, 160) * 0.5)
+        .offset(y: reduceMotion ? 0 : -min(max(scrollOffset, 0), 160) * 0.5)
     }
 
     private func ctaColors(_ action: DetailsAction) -> (fill: Color, text: Color) {
@@ -327,14 +392,14 @@ struct DetailsView: View {
         case .readAgain:
             return (BacalahColor.ink800, BacalahColor.textPrimary)
         case .unavailable:
-            return (BacalahColor.ink800.opacity(0.65), BacalahColor.textTertiary)
+            return (BacalahColor.ink800, BacalahColor.textTertiary)
         }
     }
 
     private func actionRow(model: DetailsModel) -> some View {
         let currentAction = model.action
         let colors = ctaColors(currentAction)
-        return HStack(spacing: 10) {
+        return HStack(spacing: 12) {
             Button {
                 perform(currentAction)
             } label: {
@@ -345,15 +410,16 @@ struct DetailsView: View {
                     .minimumScaleFactor(0.85)
                     .padding(.horizontal, 16)
                     .frame(maxWidth: .infinity)
-                    .frame(minHeight: 52)
+                    .frame(minHeight: 48)
                     .background(colors.fill, in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(PressScaleStyle())
             .disabled(currentAction == .unavailable)
+            .frame(maxWidth: .infinity)
             .accessibilityLabel(currentAction.label)
 
-            GlassSurface(cornerRadius: 26) {
+            GlassSurface(cornerRadius: 24) {
                 Button {
                     Task {
                         if model.inLibrary {
@@ -369,11 +435,13 @@ struct DetailsView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                         .padding(.horizontal, 16)
-                        .frame(minHeight: 52)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 48)
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleStyle())
             }
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -397,6 +465,8 @@ struct DetailsView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity)
         .background(BacalahColor.ink950)
     }
 
@@ -414,32 +484,20 @@ struct DetailsView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 if selected {
-                    RoundedRectangle(cornerRadius: 2)
+                    RoundedRectangle(cornerRadius: 1)
                         .fill(BacalahColor.ember)
-                        .frame(height: 3)
+                        .frame(height: 2)
                         .matchedGeometryEffect(id: "detailsTabIndicator", in: tabNamespace)
                 } else {
-                    Color.clear.frame(height: 3)
+                    Color.clear.frame(height: 2)
                 }
             }
             .padding(.top, 6)
             .frame(minHeight: 48, alignment: .bottom)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    @ViewBuilder
-    private func tabContent(model: DetailsModel) -> some View {
-        switch model.tab {
-        case .chapters:
-            chaptersTab(model: model)
-                .transition(.opacity)
-        case .details:
-            detailsTab(model: model)
-                .transition(.opacity)
-        }
     }
 
     // MARK: - Chapters tab
@@ -448,148 +506,162 @@ struct DetailsView: View {
         Binding(get: { model.query }, set: { model.setQuery($0) })
     }
 
-    private func chaptersTab(model: DetailsModel) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(BacalahColor.textSecondary)
-                    .accessibilityHidden(true)
-                TextField("Filter chapters", text: chapterQueryBinding)
-                    .font(BacalahFont.body)
-                    .foregroundStyle(BacalahColor.textPrimary)
-                    .tint(BacalahColor.ember)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .accessibilityLabel("Filter chapters")
-                if !model.query.isEmpty {
-                    Button {
-                        model.setQuery("")
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 18))
-                            .foregroundStyle(BacalahColor.textSecondary)
-                            .frame(width: 32, height: 44)
-                            .contentShape(Rectangle())
+    private func chaptersScroll(manga: IosManga, details: IosMangaDetails?, model: DetailsModel) -> some View {
+        detailsScrollContainer {
+            VStack(alignment: .leading, spacing: 0) {
+                headerSection(manga: manga, details: details, model: model)
+                chapterSearchBar(model: model)
+            }
+            .background(scrollSentinel)
+
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    if model.chaptersUpdating {
+                        updatingIndicator
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear filter")
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 48)
-            .background(BacalahColor.ink800, in: Capsule())
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 8)
 
-            if model.chaptersUpdating {
-                VStack(alignment: .leading, spacing: 4) {
-                    Rectangle()
-                        .fill(BacalahColor.ember)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 2)
-                    Text("Updating…")
-                        .font(BacalahFont.caption)
-                        .foregroundStyle(BacalahColor.textSecondary)
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 4)
-                .allowsHitTesting(false)
-            }
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    if model.displayedRows.isEmpty && !model.chaptersUpdating {
-                        Text(model.rows.isEmpty ? "No chapters listed for this language." : "No chapters match this filter.")
-                            .font(BacalahFont.body)
-                            .foregroundStyle(BacalahColor.textSecondary)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, 20)
-                            .padding(.top, 48)
-                    } else {
-                        ForEach(Array(model.displayedRows.enumerated()), id: \.offset) { _, row in
-                            DetailsChapterRow(
-                                row: row,
-                                model: model,
-                                onOpen: { chapterId in
-                                    router.openReader(mangaId: model.mangaId, chapterId: chapterId, page: -1)
-                                },
-                                onOptions: {
-                                    let chosen = pickChapter(row, preferredGroups: model.preferredGroupIds)
-                                        ?? row.chapters.first
-                                    if let chosen {
-                                        model.chapterSheet = ChapterSheetTarget(row: row, chosen: chosen)
-                                    }
-                                }
-                            )
+                    if let chaptersError = model.chaptersError {
+                        ErrorStrip(message: chaptersError) {
+                            Task { @MainActor in model.retryChapters() }
                         }
+                        .padding(.horizontal, 20)
                     }
-                    Color.clear.frame(height: 24)
+
+                    chapterRowsList(model: model)
+                        .padding(.horizontal, 20)
                 }
+                .padding(.top, 12)
+                .padding(.bottom, 32)
+            } header: {
+                tabsBar(model: model)
+            }
+        }
+    }
+
+    private func chapterSearchBar(model: DetailsModel) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(BacalahColor.textSecondary)
+                .accessibilityHidden(true)
+            TextField("Search chapters", text: chapterQueryBinding)
+                .font(BacalahFont.body)
+                .foregroundStyle(BacalahColor.textPrimary)
+                .tint(BacalahColor.ember)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .accessibilityLabel("Search chapters")
+            if !model.query.isEmpty {
+                Button {
+                    model.setQuery("")
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(BacalahColor.textSecondary)
+                        .frame(width: 48, height: 48)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleStyle())
+                .accessibilityLabel("Clear chapter search")
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, model.query.isEmpty ? 16 : 0)
+        .frame(minHeight: 48)
+        .background(BacalahColor.ink800, in: Capsule())
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+    }
+
+    private var updatingIndicator: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Rectangle()
+                .fill(BacalahColor.ember)
+                .frame(maxWidth: .infinity)
+                .frame(height: 2)
+            Text("Updating…")
+                .font(BacalahFont.caption)
+                .foregroundStyle(BacalahColor.textSecondary)
                 .padding(.horizontal, 20)
-                .padding(.top, 4)
-                .background(
-                    GeometryReader { geo in
-                        Color.clear.preference(
-                            key: DetailsScrollOffsetKey.self,
-                            value: -geo.frame(in: .named("detailsChapters")).minY
-                        )
-                    }
-                )
+        }
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private func chapterRowsList(model: DetailsModel) -> some View {
+        if model.displayedRows.isEmpty && !model.chaptersUpdating {
+            Text(model.rows.isEmpty
+                 ? "No chapters for this language yet"
+                 : "No chapters match \"\(model.query.trimmingCharacters(in: .whitespacesAndNewlines))\"")
+                .font(BacalahFont.body)
+                .foregroundStyle(BacalahColor.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 32)
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(Array(model.displayedRows.enumerated()), id: \.offset) { _, row in
+                    DetailsChapterRow(
+                        row: row,
+                        model: model,
+                        onOpen: { chapterId in
+                            router.openReader(mangaId: model.mangaId, chapterId: chapterId, page: -1)
+                        },
+                        onOptions: {
+                            let chosen = pickChapter(row, preferredGroups: model.preferredGroupIds)
+                                ?? row.chapters.first
+                            if let chosen {
+                                model.chapterSheet = ChapterSheetTarget(row: row, chosen: chosen)
+                            }
+                        }
+                    )
+                }
             }
-            .coordinateSpace(name: "detailsChapters")
-            .onPreferenceChange(DetailsScrollOffsetKey.self) { value in
-                scrollOffset = value
-            }
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
         }
     }
 
     // MARK: - Details tab
 
-    private func detailsTab(model: DetailsModel) -> some View {
-        let details = model.details
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                if let desc = details?.manga.description_, !desc.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        SectionHeading("Description")
-                        Text(desc)
-                            .font(BacalahFont.body)
-                            .foregroundStyle(BacalahColor.textPrimary)
-                            .lineLimit(model.descriptionExpanded ? nil : 6)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button(model.descriptionExpanded ? "Less" : "More") {
-                            model.descriptionExpanded.toggle()
+    private func detailsScroll(manga: IosManga, details: IosMangaDetails?, model: DetailsModel) -> some View {
+        detailsScrollContainer {
+            headerSection(manga: manga, details: details, model: model)
+                .background(scrollSentinel)
+
+            Section {
+                VStack(alignment: .leading, spacing: 32) {
+                    let desc = manga.description_ ?? ""
+                    if !desc.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SectionHeading("Description")
+                            Text(desc)
+                                .font(BacalahFont.body)
+                                .foregroundStyle(BacalahColor.textPrimary)
+                                .lineLimit(model.descriptionExpanded ? nil : 6)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Button(model.descriptionExpanded ? "Less" : "More") {
+                                model.descriptionExpanded.toggle()
+                            }
+                            .buttonStyle(PressScaleStyle())
+                            .font(BacalahFont.label)
+                            .foregroundStyle(BacalahColor.ember)
+                            .frame(minHeight: 48, alignment: .leading)
+                            .accessibilityLabel(model.descriptionExpanded ? "Show less description" : "Show more description")
                         }
-                        .font(BacalahFont.label)
-                        .foregroundStyle(BacalahColor.ember)
-                        .frame(minHeight: 48, alignment: .leading)
-                        .accessibilityLabel(model.descriptionExpanded ? "Show less description" : "Show more description")
                     }
-                }
 
-                if let manga = details?.manga {
                     informationSection(manga: manga)
-                }
-
-                if let details {
                     ratingsSection(details: details)
+                    readingDirectionSection(model: model)
+                    actionsSection(model: model)
                 }
-
-                readingDirectionSection(model: model)
-                actionsSection(model: model)
-
-                Color.clear.frame(height: 24)
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 32)
+            } header: {
+                tabsBar(model: model)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
         }
-        .scrollDismissesKeyboard(.interactively)
     }
 
     private struct InfoItem: Identifiable {
@@ -619,7 +691,7 @@ struct DetailsView: View {
 
         return VStack(alignment: .leading, spacing: 12) {
             SectionHeading("Information")
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 ForEach(items) { item in
                     HStack(alignment: .top, spacing: 12) {
                         Text(item.label)
@@ -640,12 +712,12 @@ struct DetailsView: View {
         }
     }
 
-    private func ratingsSection(details: IosMangaDetails) -> some View {
-        let buckets = details.distribution.sorted { $0.stars < $1.stars }
+    private func ratingsSection(details: IosMangaDetails?) -> some View {
+        let buckets = details?.distribution.sorted { $0.stars < $1.stars } ?? []
         let maxCount = buckets.map { Int($0.count) }.max() ?? 0
-        let average = (details.average ?? details.rating)?.doubleValue
-        let votes = details.votes.map { Int($0.int32Value) }
-        let comments = details.comments.map { Int($0.int32Value) }
+        let average = (details?.average ?? details?.rating)?.doubleValue
+        let votes = details?.votes.map { Int($0.int32Value) }
+        let comments = details?.comments.map { Int($0.int32Value) }
 
         return VStack(alignment: .leading, spacing: 12) {
             SectionHeading("Ratings")
@@ -659,48 +731,51 @@ struct DetailsView: View {
                         Text(IosFormat.shared.decimal(value: average))
                             .font(BacalahFont.title)
                             .foregroundStyle(BacalahColor.textPrimary)
+                            .monospacedDigit()
                         if let votes {
                             Text("· \(IosFormat.shared.compactCount(value: Int64(votes))) votes")
                                 .font(BacalahFont.caption)
                                 .foregroundStyle(BacalahColor.textSecondary)
+                                .monospacedDigit()
                         }
                     }
                 } else if let votes {
                     Text("\(IosFormat.shared.compactCount(value: Int64(votes))) votes")
                         .font(BacalahFont.caption)
                         .foregroundStyle(BacalahColor.textSecondary)
+                        .monospacedDigit()
+                } else {
+                    Text("—")
+                        .font(BacalahFont.title)
+                        .foregroundStyle(BacalahColor.textPrimary)
                 }
 
-                if !buckets.isEmpty {
-                    HStack(alignment: .bottom, spacing: 6) {
+                HStack(alignment: .bottom, spacing: 8) {
+                    if buckets.isEmpty {
+                        ForEach(1...10, id: \.self) { star in
+                            ratingBar(star: star, count: 0, maxCount: 0)
+                        }
+                    } else {
                         ForEach(buckets, id: \.stars) { bucket in
-                            let count = Int(bucket.count)
-                            let height = maxCount > 0 ? max(4, CGFloat(count) / CGFloat(maxCount) * 72) : 4
-                            VStack(spacing: 6) {
-                                Spacer(minLength: 0)
-                                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                    .fill(count > 0 ? BacalahColor.ember : BacalahColor.ink800)
-                                    .frame(height: height)
-                                Text("\(Int(bucket.stars))")
-                                    .font(BacalahFont.caption)
-                                    .foregroundStyle(BacalahColor.textTertiary)
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity)
+                            ratingBar(star: Int(bucket.stars), count: Int(bucket.count), maxCount: maxCount)
                         }
                     }
-                    .frame(height: 96, alignment: .bottom)
-                    .accessibilityLabel("Rating distribution across ten star buckets")
                 }
+                .frame(height: 96, alignment: .bottom)
+                .accessibilityLabel("Rating distribution across ten star buckets")
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Followers: \(IosFormat.shared.compactCount(value: details.follows))")
-                        .font(BacalahFont.body)
-                        .foregroundStyle(BacalahColor.textSecondary)
-                    if let comments {
-                        Text("Comments: \(IosFormat.shared.compactCount(value: Int64(comments)))")
+                if let details {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Followers: \(IosFormat.shared.compactCount(value: details.follows))")
                             .font(BacalahFont.body)
                             .foregroundStyle(BacalahColor.textSecondary)
+                            .monospacedDigit()
+                        if let comments {
+                            Text("Comments: \(IosFormat.shared.compactCount(value: Int64(comments)))")
+                                .font(BacalahFont.body)
+                                .foregroundStyle(BacalahColor.textSecondary)
+                                .monospacedDigit()
+                        }
                     }
                 }
             }
@@ -708,6 +783,22 @@ struct DetailsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(BacalahColor.ink900, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
+    }
+
+    private func ratingBar(star: Int, count: Int, maxCount: Int) -> some View {
+        let height = maxCount > 0 ? max(4, CGFloat(count) / CGFloat(maxCount) * 72) : 4
+        return VStack(spacing: 4) {
+            Spacer(minLength: 0)
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(count > 0 ? BacalahColor.ember : BacalahColor.ink800)
+                .frame(height: height)
+            Text("\(star)")
+                .font(BacalahFont.caption)
+                .foregroundStyle(BacalahColor.textTertiary)
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func readingDirectionSection(model: DetailsModel) -> some View {
@@ -737,7 +828,7 @@ struct DetailsView: View {
                             .background(selected ? BacalahColor.ember : Color.clear, in: Capsule())
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleStyle())
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
@@ -749,11 +840,11 @@ struct DetailsView: View {
     private func actionsSection(model: DetailsModel) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeading("Actions")
-            VStack(spacing: 8) {
+            VStack(spacing: 12) {
                 Button {
                     model.downloadAllSheetOpen = true
                 } label: {
-                    actionRowLabel(title: "Download all chapters", icon: "arrow.down.circle", tint: BacalahColor.ember)
+                    actionRowLabel(title: "Download all chapters", icon: "arrow.down.circle")
                 }
                 .buttonStyle(PressScaleStyle())
 
@@ -763,24 +854,29 @@ struct DetailsView: View {
                 } label: {
                     actionRowLabel(
                         title: model.allChosenCompleted ? "Mark series as unread" : "Mark series as read",
-                        icon: "checkmark.circle",
-                        tint: BacalahColor.ember
+                        icon: "checkmark.circle"
                     )
                 }
                 .buttonStyle(PressScaleStyle())
 
                 Link(destination: mangaURL) {
-                    actionRowLabel(title: "Open on MangaDex", icon: "arrow.up.right", tint: BacalahColor.ember)
+                    actionRowLabel(title: "Open on MangaDex", icon: "arrow.up.right")
                 }
+                .buttonStyle(PressScaleStyle())
                 .accessibilityLabel("Open on MangaDex")
             }
         }
     }
 
-    private func actionRowLabel(title: String, icon: String, tint: Color) -> some View {
+    private func actionRowLabel(
+        title: String,
+        icon: String,
+        tint: Color = BacalahColor.textSecondary,
+        fill: Color = BacalahColor.ink900
+    ) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)
             Text(title)
@@ -789,9 +885,9 @@ struct DetailsView: View {
             Spacer(minLength: 8)
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 52)
+        .frame(minHeight: 56)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BacalahColor.ink900, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
@@ -799,8 +895,8 @@ struct DetailsView: View {
 
     private func statusSheetContent(model: DetailsModel) -> some View {
         ScrollView {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionHeading("Reading status")
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeading("Library status")
                 .padding(.horizontal, 8)
                 .padding(.bottom, 8)
 
@@ -821,7 +917,7 @@ struct DetailsView: View {
                         }
                     }
                     .padding(.horizontal, 12)
-                    .frame(minHeight: 52)
+                    .frame(minHeight: 56)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
@@ -834,16 +930,16 @@ struct DetailsView: View {
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "trash")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(BacalahColor.emberBright)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(BacalahColor.textSecondary)
                         .accessibilityHidden(true)
                     Text("Remove from library")
                         .font(BacalahFont.body)
-                        .foregroundStyle(BacalahColor.textPrimary)
+                        .foregroundStyle(BacalahColor.ember)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 12)
-                .frame(minHeight: 52)
+                .frame(minHeight: 56)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -858,7 +954,6 @@ struct DetailsView: View {
         .scrollIndicators(.hidden)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(BacalahColor.ink900)
     }
 
     private func chapterSheetContent(target: ChapterSheetTarget, model: DetailsModel) -> some View {
@@ -891,7 +986,7 @@ struct DetailsView: View {
                             actionRowLabel(
                                 title: isRead ? "Mark as unread" : "Mark as read",
                                 icon: isRead ? "circle" : "checkmark.circle",
-                                tint: BacalahColor.ember
+                                fill: Color.clear
                             )
                         }
                         .buttonStyle(PressScaleStyle())
@@ -903,7 +998,7 @@ struct DetailsView: View {
                                     model.chapterSheet = nil
                                     Task { await model.deleteDownload(chapterId: id) }
                                 } label: {
-                                    actionRowLabel(title: "Delete download", icon: "trash", tint: BacalahColor.emberBright)
+                                    actionRowLabel(title: "Delete download", icon: "trash", fill: Color.clear)
                                 }
                                 .buttonStyle(PressScaleStyle())
                             } else if let activeDownload {
@@ -912,7 +1007,7 @@ struct DetailsView: View {
                                     model.chapterSheet = nil
                                     Task { await model.deleteDownload(chapterId: id) }
                                 } label: {
-                                    actionRowLabel(title: "Cancel download", icon: "xmark.circle", tint: BacalahColor.ember)
+                                    actionRowLabel(title: "Cancel download", icon: "xmark.circle", fill: Color.clear)
                                 }
                                 .buttonStyle(PressScaleStyle())
                             } else {
@@ -920,7 +1015,7 @@ struct DetailsView: View {
                                     model.chapterSheet = nil
                                     Task { await model.download(chapterId: chosen.id) }
                                 } label: {
-                                    actionRowLabel(title: "Download", icon: "arrow.down.circle", tint: BacalahColor.ember)
+                                    actionRowLabel(title: "Download", icon: "arrow.down.circle", fill: Color.clear)
                                 }
                                 .buttonStyle(PressScaleStyle())
                             }
@@ -936,7 +1031,6 @@ struct DetailsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(BacalahColor.ink900)
     }
 
     private func versionRow(chapter: IosChapter, model: DetailsModel) -> some View {
@@ -977,7 +1071,7 @@ struct DetailsView: View {
                         .frame(minHeight: 48)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleStyle())
                 .padding(.leading, 4)
             } else if !chapter.groups.isEmpty {
                 Text("Preferred")
@@ -991,34 +1085,40 @@ struct DetailsView: View {
     }
 
     private func downloadAllSheetContent(model: DetailsModel) -> some View {
-        ScrollView {
+        let canDownload = model.downloadableCount > 0
+        return ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-            Text(model.downloadableCount == 1 ? "Download 1 chapter?" : "Download \(model.downloadableCount) chapters?")
+            Text(model.downloadableCount == 0
+                 ? "All readable chapters are already downloaded"
+                 : (model.downloadableCount == 1 ? "Download 1 chapter?" : "Download \(model.downloadableCount) chapters?"))
                 .font(BacalahFont.title)
                 .foregroundStyle(BacalahColor.textPrimary)
-            Text("Every readable chapter that isn’t already saved will be queued for download.")
-                .font(BacalahFont.body)
-                .foregroundStyle(BacalahColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if canDownload {
+                Text("Every readable chapter that isn’t already saved will be queued for download.")
+                    .font(BacalahFont.body)
+                    .foregroundStyle(BacalahColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Button {
                 Task { await model.downloadAll() }
             } label: {
                 Text("Download")
                     .font(BacalahFont.label)
-                    .foregroundStyle(BacalahColor.onEmber)
+                    .foregroundStyle(canDownload ? BacalahColor.onEmber : BacalahColor.textTertiary)
                     .frame(maxWidth: .infinity)
-                    .frame(minHeight: 52)
-                    .background(BacalahColor.ember, in: Capsule())
+                    .frame(minHeight: 48)
+                    .background(canDownload ? BacalahColor.ember : BacalahColor.ink800, in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(PressScaleStyle())
-            .disabled(model.downloadableCount == 0)
+            .disabled(!canDownload)
             .padding(.top, 12)
 
             Button("Cancel") {
                 model.downloadAllSheetOpen = false
             }
+            .buttonStyle(PressScaleStyle())
             .font(BacalahFont.label)
             .foregroundStyle(BacalahColor.textSecondary)
             .frame(maxWidth: .infinity)
@@ -1032,7 +1132,6 @@ struct DetailsView: View {
         .scrollIndicators(.hidden)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(BacalahColor.ink900)
     }
 }
 
@@ -1051,7 +1150,8 @@ private struct DetailsChapterRow: View {
     }
 
     private var isRead: Bool {
-        row.chapters.contains { model.progress[$0.id]?.completed == true }
+        guard let chosen else { return false }
+        return model.progress[chosen.id]?.completed == true
     }
 
     private var isDownloaded: Bool {
@@ -1065,8 +1165,15 @@ private struct DetailsChapterRow: View {
         }
     }
 
+    private var statusAccessibilityValue: String {
+        var parts: [String] = []
+        if isRead { parts.append("Read") }
+        if isDownloaded { parts.append("Downloaded") } else if isDownloading { parts.append("Downloading") }
+        return parts.joined(separator: ", ")
+    }
+
     var body: some View {
-        HStack(alignment: .center, spacing: 4) {
+        HStack(alignment: .center, spacing: 0) {
             Button {
                 openRow()
             } label: {
@@ -1087,12 +1194,14 @@ private struct DetailsChapterRow: View {
                     Spacer(minLength: 4)
                     indicators
                 }
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .padding(.leading, 12)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressScaleStyle())
             .disabled(row.chapters.isEmpty)
+            .accessibilityValue(statusAccessibilityValue)
 
             Button(action: onOptions) {
                 Image(systemName: "ellipsis")
@@ -1101,9 +1210,11 @@ private struct DetailsChapterRow: View {
                     .frame(width: 48, height: 48)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleStyle())
+            .padding(.trailing, 8)
             .accessibilityLabel("Chapter options")
         }
+        .background(BacalahColor.ink900, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .onLongPressGesture(minimumDuration: 0.4) {
             suppressNextTap = true
             onOptions()
@@ -1117,12 +1228,13 @@ private struct DetailsChapterRow: View {
     private func metaLine(for chosen: IosChapter) -> String {
         let names = chosen.groups.map { $0.name }.filter { !$0.isEmpty }.joined(separator: ", ")
         let groupText = names.isEmpty ? "Unknown group" : names
-        return "\(groupText) · \(Int(chosen.pages)) pages · \(IosFormat.shared.date(epochMillis: chosen.publishAtMillis))"
+        let lead = row.chapters.count > 1 ? "\(row.chapters.count) groups" : groupText
+        return "\(lead) · \(Int(chosen.pages)) pages · \(IosFormat.shared.date(epochMillis: chosen.publishAtMillis))"
     }
 
     @ViewBuilder
     private var indicators: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             if isRead {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 20))
@@ -1141,16 +1253,6 @@ private struct DetailsChapterRow: View {
                     .scaleEffect(0.8)
                     .frame(width: 20, height: 20)
                     .accessibilityHidden(true)
-            }
-            if row.chapters.count > 1 {
-                HStack(spacing: 2) {
-                    Text("\(row.chapters.count)")
-                        .font(BacalahFont.caption)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .foregroundStyle(BacalahColor.textSecondary)
-                .accessibilityHidden(true)
             }
         }
     }

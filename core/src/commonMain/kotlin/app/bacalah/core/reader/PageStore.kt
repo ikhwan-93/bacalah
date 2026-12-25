@@ -14,8 +14,12 @@ private const val SCRATCH_SUFFIX = ".part"
 /** Identifies one stored page; [value] is its path relative to the store's root. */
 inline value class PageKey(val value: String) {
     companion object {
-        /** A page of a chapter that is being read online; lives under `online/`, in the trim-managed cache. */
-        fun online(chapterId: ChapterId, fileName: String): PageKey = PageKey("online/${chapterId.value}/$fileName")
+        /**
+         * A page of a chapter that is being read online; lives under `online/data/` or, when [dataSaver] is true,
+         * `online/data-saver/`, so full-quality and data-saver versions of the same file name never share a cache entry.
+         */
+        fun online(chapterId: ChapterId, fileName: String, dataSaver: Boolean = false): PageKey =
+            PageKey("online/${if (dataSaver) "data-saver" else "data"}/${chapterId.value}/$fileName")
 
         /** One page of a stored download; lives under `downloaded/`, which trims of the online cache never touch. */
         fun downloaded(chapterId: ChapterId, fileName: String): PageKey = PageKey("downloaded/${chapterId.value}/$fileName")
@@ -168,7 +172,7 @@ class PageStore(
         false
     }
 
-    /** Best effort: drops the `online/{chapterId}` directory once its last page is gone, never [root]. */
+    /** Best effort: drops the chapter's `online/data/{chapterId}` (or `data-saver`) directory once its last page is gone. */
     private fun deleteEmptyDirectories(start: Path?) {
         var directory = start
         while (directory != null && directory != root) {

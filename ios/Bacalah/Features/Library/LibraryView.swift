@@ -14,6 +14,7 @@ struct LibraryView: View {
 
     @State private var model: LibraryModel
     @State private var statusSheet: StatusSheetTarget?
+    @State private var initialStaggerPlayed = false
 
     init(api: IosApi, router: Router) {
         self.api = api
@@ -32,6 +33,10 @@ struct LibraryView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .task { await model.start() }
+        .task {
+            try? await Task.sleep(for: .milliseconds(800))
+            initialStaggerPlayed = true
+        }
         .sheet(item: $statusSheet) { target in
             StatusSheetView(
                 model: model,
@@ -83,26 +88,38 @@ struct LibraryView: View {
         .padding(.bottom, 4)
     }
 
+    private var downloadsSummary: String {
+        let downloading = model.downloads.filter {
+            $0.state == DownloadState.queued || $0.state == DownloadState.downloading
+        }.count
+        let saved = model.downloads.filter { $0.state == DownloadState.completed }.count
+        if downloading == 0 && saved == 0 { return "No downloads yet" }
+        if downloading == 0 { return "\(saved) saved" }
+        return "\(downloading) downloading · \(saved) saved"
+    }
+
     private var downloadsEntryRow: some View {
         Button {
             model.setShowDownloads(true)
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.down.circle")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(BacalahColor.ember)
-                    .accessibilityHidden(true)
-                Text("Downloads")
-                    .font(BacalahFont.headline)
-                    .foregroundStyle(BacalahColor.textPrimary)
-                Spacer(minLength: 8)
-                Text(model.downloadSummary)
-                    .font(BacalahFont.caption)
+                    .font(.system(size: 22, weight: .medium))
                     .foregroundStyle(BacalahColor.textSecondary)
-                    .lineLimit(1)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Downloads")
+                        .font(BacalahFont.headline)
+                        .foregroundStyle(BacalahColor.textPrimary)
+                    Text(downloadsSummary)
+                        .font(BacalahFont.caption)
+                        .foregroundStyle(BacalahColor.textSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.vertical, 12)
             .frame(minHeight: 64)
             .background(BacalahColor.ink900, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -133,7 +150,7 @@ struct LibraryView: View {
                 .padding(.vertical, 48)
                 .frame(maxWidth: .infinity)
             } else {
-                Text("Nothing here in this status.")
+                Text("Nothing here in this status")
                     .font(BacalahFont.body)
                     .foregroundStyle(BacalahColor.textSecondary)
                     .multilineTextAlignment(.center)
@@ -153,6 +170,7 @@ struct LibraryView: View {
                     LibraryCard(
                         entry: entry,
                         index: model.filteredEntries.firstIndex(where: { $0.manga.id == entry.manga.id }) ?? 0,
+                        allowsStagger: !initialStaggerPlayed,
                         router: router,
                         onOpenStatus: { statusSheet = StatusSheetTarget(mangaId: entry.manga.id) }
                     )
@@ -192,6 +210,7 @@ struct LibraryView: View {
 private struct LibraryCard: View {
     let entry: IosLibraryEntry
     let index: Int
+    let allowsStagger: Bool
     let router: Router
     let onOpenStatus: () -> Void
 
@@ -202,6 +221,10 @@ private struct LibraryCard: View {
 
     private var transitionID: String {
         Router.coverTransitionID(surface: "library", mangaId: entry.manga.id)
+    }
+
+    private var skipsStagger: Bool {
+        reduceMotion || !allowsStagger || index >= 8
     }
 
     var body: some View {
@@ -230,22 +253,25 @@ private struct LibraryCard: View {
                 onOpenStatus()
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(BacalahColor.textPrimary)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 32, height: 32)
                     .background(BacalahColor.ink950.opacity(0.85), in: Circle())
-                    .frame(width: 48, height: 48, alignment: .topTrailing)
+                    .frame(width: 48, height: 48, alignment: .center)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressScaleStyle())
-            .padding(6)
+            .padding(8)
             .accessibilityLabel("Library options")
         }
-        .opacity(visible ? 1 : 0)
+        .opacity(skipsStagger || visible ? 1 : 0)
         .onAppear {
             guard !visible else { return }
-            let delay = reduceMotion ? 0 : Double(min(index, 7)) * 0.03
-            withAnimation(BacalahMotion.effects.delay(delay)) {
+            if skipsStagger {
+                visible = true
+                return
+            }
+            withAnimation(BacalahMotion.effects.delay(Double(index) * 0.03)) {
                 visible = true
             }
         }
@@ -279,8 +305,9 @@ private struct StatusSheetView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionHeading("Reading status")
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeading("Library status")
+                .padding(.horizontal, 8)
                 .padding(.bottom, 8)
             ForEach(libraryStatusOptions, id: \.label) { option in
                 Button {
@@ -300,7 +327,7 @@ private struct StatusSheetView: View {
                         }
                     }
                     .padding(.horizontal, 12)
-                    .frame(minHeight: 52)
+                    .frame(minHeight: 56)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
@@ -314,21 +341,21 @@ private struct StatusSheetView: View {
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "trash")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(BacalahColor.emberBright)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(BacalahColor.textSecondary)
                         .accessibilityHidden(true)
                     Text("Remove from library")
                         .font(BacalahFont.body)
-                        .foregroundStyle(BacalahColor.textPrimary)
+                        .foregroundStyle(BacalahColor.ember)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 12)
-                .frame(minHeight: 52)
+                .frame(minHeight: 56)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressScaleStyle())
-            .padding(.top, 12)
+            .padding(.top, 8)
         }
         .padding(.horizontal, 12)
         .padding(.top, 20)
@@ -336,6 +363,5 @@ private struct StatusSheetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
-        .presentationBackground(BacalahColor.ink900)
     }
 }

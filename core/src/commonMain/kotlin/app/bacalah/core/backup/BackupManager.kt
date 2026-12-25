@@ -1,5 +1,6 @@
 package app.bacalah.core.backup
 
+import app.bacalah.core.data.PreferredGroup
 import app.bacalah.core.data.SettingsRepository
 import app.bacalah.core.db.BacalahDb
 import app.bacalah.core.model.GroupId
@@ -14,12 +15,14 @@ import kotlinx.coroutines.flow.first
  *
  * An import never deletes anything: a record only in the backup is added, and a record present on both sides is
  * replaced only when the backup's `updatedAt` is strictly newer, so a tie keeps the local record. A `manga` row is
- * inserted when it is missing and never modified, because its reading direction and added time belong to this
- * device. A library, progress or history record is only merged when its manga row exists in the database once the
+ * inserted when it is missing, and an existing row keeps its title, cover, rating and added time (see below for
+ * `readingDirection`). A library, progress or history record is only merged when its manga row exists in the database once the
  * backup's `manga` rows are in — that is, when the backup carried the manga or this device already had it — because
  * the library and continue-reading queries join `manga` and could never show an orphan. A skipped record is not
- * counted in [ImportReport]. The whole merge runs in one transaction, so a failure part-way leaves the database as
- * it was.
+ * counted in [ImportReport]. The only exception to an existing `manga` row staying untouched is `readingDirection`:
+ * when the local row has none stored yet (a placeholder row from history/progress) and the backup record carries
+ * one, that direction is filled in; an existing non-null local direction is never overwritten. The whole merge runs
+ * in one transaction, so a failure part-way leaves the database as it was.
  *
  * Settings live outside SQLite and their setters are suspend functions, so they cannot join that transaction. They
  * are applied after the row transaction commits, and only when this device was a fresh install — no library
@@ -37,12 +40,14 @@ class BackupManager(
      * The rows are read in one transaction, so they come from a single consistent snapshot of the database.
      */
     suspend fun export(): String {
+        val preferred = settings.preferredGroupsWithNames.first()
         val stored = SettingsRecord(
             language = settings.language.first(),
             showAdultContent = settings.showAdultContent.first(),
             dataSaver = settings.dataSaver.first(),
             readingDirection = settings.readingDirection.first().name,
-            preferredGroups = settings.preferredGroups.first().map { it.value },
+            preferredGroups = preferred.map { it.id.value },
+            preferredGroupNames = preferred.mapNotNull { group -> group.name?.let { group.id.value to it } }.toMap(),
         )
         val data = db.transaction {
             BackupData(
@@ -107,6 +112,15 @@ class BackupManager(
                     readingDirection = record.readingDirection,
                     addedAt = record.addedAt,
                 )
+                if (record.readingDirection != null) {
+                    val local = db.mangaQueries.selectMangaById(record.id).executeAsOneOrNull()
+                    if (local?.readingDirection == null) {
+                        db.mangaQueries.setReadingDirection(
+                            readingDirection = record.readingDirection,
+                            id = record.id,
+                        )
+                    }
+                }
             }
             var added = 0
             var updated = 0
@@ -198,8 +212,10 @@ class BackupManager(
         settings.setDataSaver(record.dataSaver)
         ReadingDirection.entries.firstOrNull { it.name == record.readingDirection }
             ?.let { settings.setReadingDirection(it) }
-        settings.setPreferredGroups(
-            record.preferredGroups.map { it.trim() }.filter { it.isNotEmpty() }.map(::GroupId),
+        val ids = record.preferredGroups.map { it.trim() }.filter { it.isNotEmpty() }.map(::GroupId)
+        val names = record.preferredGroupNames.mapKeys { it.key.trim() }.mapValues { it.value.trim() }
+        settings.setPreferredGroupOrder(
+            ids.map { id -> PreferredGroup(id, names[id.value]?.takeIf { it.isNotEmpty() }) },
         )
     }
 

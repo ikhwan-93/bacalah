@@ -22,7 +22,7 @@ extension DetailsAction {
         case .readAgain:
             return "Read again"
         case .unavailable:
-            return "No readable chapters"
+            return "Unavailable"
         }
     }
 }
@@ -47,9 +47,17 @@ func pickChapter(_ row: IosChapterRow, preferredGroups: [String]) -> IosChapter?
     return best
 }
 
-/// Resolves the header CTA from merged rows, progress and preferred group order, mirroring Android `detailsAction`.
-/// Precedence: all chosen completed -> Read again; newest unfinished progress row -> Continue that chosen chapter;
-/// otherwise Continue the next chosen row after the newest progress row (or Start / Read again when none).
+/// Resolves the header CTA from merged rows, progress and preferred group order (shared rule with Android
+/// `detailsAction`). Precedence:
+/// 1. No readable chosen rows -> `.unavailable` ("Unavailable").
+/// 2. Every chosen chapter completed -> `.readAgain` on first chosen chapter ("Read again").
+/// 3. Otherwise map progress entries to their merged row's chosen chapter and take the single newest entry
+///    (`updatedAt` desc, row index asc tie-break):
+///    - newest unfinished and its row is chosen-readable -> `.continueReading` that chapter at its page
+///      ("Continue Ch. N", or "Continue" when the number is blank).
+///    - newest completed (or its row no longer chosen-readable) -> `.continueReading` the next chosen-readable row
+///      after that row at page 0, or `.readAgain` on first chosen chapter when none follows.
+/// 4. No mapped progress -> `.start` ("Start reading") on first chosen chapter.
 func detailsAction(
     rows: [IosChapterRow],
     progress: [String: IosProgress],
@@ -85,18 +93,19 @@ func detailsAction(
         return lhs.progress.chapterId < rhs.progress.chapterId
     }
 
-    if let unfinished = sortedMapped.first(where: { !$0.progress.completed }) {
+    guard let latest = sortedMapped.first else {
+        return .start(chapterId: first.chosen.id, number: first.row.number)
+    }
+    let isChosenRow = chosenRows.contains { $0.index == latest.rowIndex }
+    if !latest.progress.completed && isChosenRow {
         return .continueReading(
-            chapterId: unfinished.chosen.id,
-            number: rows[unfinished.rowIndex].number,
-            page: Int(unfinished.progress.page)
+            chapterId: latest.chosen.id,
+            number: rows[latest.rowIndex].number,
+            page: Int(latest.progress.page)
         )
     }
 
-    guard let lastCompleted = sortedMapped.first else {
-        return .start(chapterId: first.chosen.id, number: first.row.number)
-    }
-    guard let next = chosenRows.first(where: { $0.index > lastCompleted.rowIndex }) else {
+    guard let next = chosenRows.first(where: { $0.index > latest.rowIndex }) else {
         return .readAgain(chapterId: first.chosen.id)
     }
     return .continueReading(chapterId: next.chosen.id, number: next.row.number, page: 0)

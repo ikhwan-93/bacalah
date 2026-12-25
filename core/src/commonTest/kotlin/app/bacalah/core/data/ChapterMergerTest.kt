@@ -77,7 +77,7 @@ class ChapterMergerTest {
         assertEquals(listOf("12", "12.5", "13"), rows.map { it.number })
     }
 
-    @Test fun chapters_without_a_number_come_last_within_their_volume() {
+    @Test fun non_numeric_and_unnumbered_rows_come_after_numbered_chapters_without_merging_unrelated_ones() {
         val rows = merged(
             chapter("c-special", volume = "1", number = "Special", publishAt = "2024-02-01T00:00:00Z"),
             chapter("c2", volume = "1", number = "2"),
@@ -87,12 +87,12 @@ class ChapterMergerTest {
             chapter("c-null", volume = "1", number = null, publishAt = "2024-01-01T00:00:00Z"),
         )
 
-        assertEquals(listOf("1", "2", null, "Extra", "Special"), rows.map { it.number })
-        // Null and blank numbers in the same volume are one row, keeping input order.
-        assertEquals(listOf("c-blank", "c-null"), rows[2].chapters.map { it.id.value })
+        assertEquals(listOf("1", "2", null, null, "Extra", "Special"), rows.map { it.number })
+        assertEquals(listOf("c-null"), rows[2].chapters.map { it.id.value })
+        assertEquals(listOf("c-blank"), rows[3].chapters.map { it.id.value })
     }
 
-    @Test fun rows_without_a_volume_come_after_numbered_volumes() {
+    @Test fun chapter_numbers_sort_primarily_with_volume_as_tie_break() {
         val rows = merged(
             chapter("c-none-3", number = "3"),
             chapter("c-v10-1", volume = "10", number = "1"),
@@ -101,22 +101,51 @@ class ChapterMergerTest {
             chapter("c-v1-5", volume = "1", number = "5"),
             chapter("c-v1-1", volume = "1", number = "1"),
             chapter("c-none-2", number = "2"),
+            chapter("c-v2-2", volume = "2", number = "2"),
             chapter("c-v2-10", volume = "2", number = "10"),
         )
 
         assertEquals(
             listOf(
                 "1" to "1",
-                "1" to "5",
                 "2" to "1",
-                "2" to "10",
                 "10" to "1",
                 null to "1",
+                "2" to "2",
                 null to "2",
                 null to "3",
+                "1" to "5",
+                "2" to "10",
             ),
             rows.keys(),
         )
+    }
+
+    @Test fun a_missing_volume_does_not_drop_chapter_2_between_chapters_1_and_3() {
+        val rows = merged(
+            chapter("c1", volume = "1", number = "1"),
+            chapter("c3", volume = "1", number = "3"),
+            chapter("c2-no-vol", volume = null, number = "2"),
+        )
+
+        assertEquals(listOf("1", "2", "3"), rows.map { it.number })
+    }
+
+    @Test fun titled_unnumbered_chapters_group_by_volume_and_title_while_titleless_stay_separate() {
+        val rows = merged(
+            chapter("o1-a", volume = null, number = null, title = " Summer Bonus ", publishAt = "2024-01-02T00:00:00Z"),
+            chapter("o1-b", volume = null, number = null, title = "Summer Bonus", publishAt = "2024-01-01T00:00:00Z", groups = listOf(groupB)),
+            chapter("o2", volume = null, number = null, title = "Winter Bonus", publishAt = "2024-01-03T00:00:00Z"),
+            chapter("t1", volume = null, number = null, title = null, publishAt = "2024-01-01T00:00:00Z"),
+            chapter("t2", volume = null, number = null, title = "  ", publishAt = "2024-01-01T00:00:00Z"),
+        )
+
+        assertEquals(4, rows.size)
+        val summer = rows.single { it.title == "Summer Bonus" }
+        assertEquals(listOf("o1-a", "o1-b"), summer.chapters.map { it.id.value })
+        val winter = rows.single { it.title == "Winter Bonus" }
+        assertEquals(listOf("o2"), winter.chapters.map { it.id.value })
+        assertEquals(listOf("t1", "t2"), rows.filter { it.title == null }.flatMap { r -> r.chapters.map { it.id.value } }.sorted())
     }
 
     @Test fun same_chapter_number_in_different_volumes_stays_in_separate_rows() {
@@ -149,9 +178,10 @@ class ChapterMergerTest {
             chapter("c3", volume = " 2 ", number = " 10 "),
         )
 
-        assertEquals(listOf("2" to "10", null to null), rows.keys())
-        assertEquals(listOf("c1", "c2"), rows.last().chapters.map { it.id.value })
-        assertEquals("Oneshot", rows.last().title)
+        assertEquals(listOf("2" to "10", null to null, null to null), rows.keys())
+        assertEquals(listOf("Bonus", "Oneshot"), rows.drop(1).map { it.title })
+        assertEquals(listOf("c2"), rows[1].chapters.map { it.id.value })
+        assertEquals(listOf("c1"), rows[2].chapters.map { it.id.value })
     }
 
     @Test fun row_title_uses_first_non_blank_title_among_its_chapters() {
@@ -253,9 +283,9 @@ class ChapterMergerTest {
             listOf(chapter12, chapter12_5),
             ChapterMerger.search(rows, "12").flatMap { it.chapters },
         )
-        // "2" matches the row whose number starts with 2 and the row in volume 2, in row order.
+        // "2" matches the row in volume 2 (Ch. 1) and the row whose number starts with 2 (Ch. 2), in row order.
         assertEquals(
-            listOf(chapter2, volume2),
+            listOf(volume2, chapter2),
             ChapterMerger.search(rows, "2").flatMap { it.chapters },
         )
         // Title contains, ignoring case in both directions.

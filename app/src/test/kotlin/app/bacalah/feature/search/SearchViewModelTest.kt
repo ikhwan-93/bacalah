@@ -230,6 +230,42 @@ class SearchViewModelTest {
         assertTrue(vm.state.value.results.isEmpty())
     }
 
+    @Test
+    fun pagingCapsHasMoreAtTenThousandAndNeverRequestsBeyondIt() = runTest(dispatcher) {
+        val pageItems = List(200) { manga("m$it") }
+        api.pages[0] = MangaPage(pageItems, offset = 9_850, total = 50_000)
+        val vm = SearchViewModel(repository, settings)
+        vm.setQuery("hero")
+        vm.submit()
+        runCurrent()
+
+        assertEquals(10_050, vm.state.value.nextOffset)
+        assertFalse(vm.state.value.hasMore)
+
+        val callsBefore = api.offsets.toList()
+        vm.loadMore()
+        runCurrent()
+        assertEquals(callsBefore, api.offsets)
+
+        // Exact boundary: next offset lands on 10,000 with a larger reported total -> hasMore false.
+        api.pages[0] = MangaPage(pageItems, offset = 9_800, total = 50_000)
+        vm.setQuery("hero two")
+        vm.submit()
+        runCurrent()
+        assertEquals(10_000, vm.state.value.nextOffset)
+        assertFalse(vm.state.value.hasMore)
+        vm.loadMore()
+        runCurrent()
+        assertEquals(listOf(0, 0), api.offsets)
+
+        // Under the cap with a huge total still allows loading more.
+        api.pages[0] = MangaPage(pageItems, offset = 0, total = 50_000)
+        vm.setQuery("hero three")
+        vm.submit()
+        runCurrent()
+        assertTrue(vm.state.value.hasMore)
+    }
+
     private fun manga(id: String) = Manga(
         id = MangaId(id),
         title = "Title $id",

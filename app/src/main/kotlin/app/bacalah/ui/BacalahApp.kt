@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -115,13 +114,10 @@ fun BacalahApp(container: AppContainer) {
             }
     }
     val tabExit: () -> ExitTransition = {
-        fadeOut(animationSpec = Motion.EffectsTween) +
-            if (reducedMotion) {
-                ExitTransition.None
-            } else {
-                slideOutVertically(animationSpec = Motion.EffectsOffsetTween) { riseOffsetPx }
-            }
+        fadeOut(animationSpec = Motion.EffectsTween)
     }
+    val detailsPushEnter: () -> EnterTransition = { fadeIn(animationSpec = Motion.EffectsTween) }
+    val detailsPushExit: () -> ExitTransition = { fadeOut(animationSpec = Motion.EffectsTween) }
 
     SharedTransitionLayout {
         CompositionLocalProvider(
@@ -145,10 +141,42 @@ fun BacalahApp(container: AppContainer) {
                 NavHost(
                     navController = navController,
                     startDestination = HomeRoute,
-                    enterTransition = { tabEnter() },
-                    exitTransition = { tabExit() },
-                    popEnterTransition = { tabEnter() },
-                    popExitTransition = { tabExit() },
+                    enterTransition = {
+                        if (initialState.destination.hasRoute<DetailsRoute>() ||
+                            targetState.destination.hasRoute<DetailsRoute>()
+                        ) {
+                            detailsPushEnter()
+                        } else {
+                            tabEnter()
+                        }
+                    },
+                    exitTransition = {
+                        if (initialState.destination.hasRoute<DetailsRoute>() ||
+                            targetState.destination.hasRoute<DetailsRoute>()
+                        ) {
+                            detailsPushExit()
+                        } else {
+                            tabExit()
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.hasRoute<DetailsRoute>() ||
+                            targetState.destination.hasRoute<DetailsRoute>()
+                        ) {
+                            detailsPushEnter()
+                        } else {
+                            tabEnter()
+                        }
+                    },
+                    popExitTransition = {
+                        if (initialState.destination.hasRoute<DetailsRoute>() ||
+                            targetState.destination.hasRoute<DetailsRoute>()
+                        ) {
+                            detailsPushExit()
+                        } else {
+                            tabExit()
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .background(BacalahColors.Ink950),
@@ -185,6 +213,9 @@ fun BacalahApp(container: AppContainer) {
                                 initialShowDownloads = route.showDownloads,
                                 onOpenManga = { mangaId ->
                                     navController.navigate(DetailsRoute(mangaId.value))
+                                },
+                                onOpenReader = { mangaId, chapterId, page ->
+                                    navController.navigate(ReaderRoute(mangaId.value, chapterId.value, page))
                                 },
                                 onSearchClick = {
                                     navController.navigate(SearchRoute) {
@@ -272,7 +303,7 @@ private fun BacalahBottomBar(
     Column {
         HorizontalDivider(color = BacalahColors.Hairline, thickness = 1.dp)
         NavigationBar(
-            containerColor = BacalahColors.Ink900.copy(alpha = 0.85f),
+            containerColor = BacalahColors.Ink900,
             contentColor = BacalahColors.TextPrimary,
             tonalElevation = 0.dp,
         ) {

@@ -42,7 +42,7 @@ struct SearchView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(BacalahColor.textSecondary)
@@ -78,15 +78,14 @@ struct SearchView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 18))
                             .foregroundStyle(BacalahColor.textSecondary)
-                            .frame(width: 48, height: 48)
+                            .frame(width: 36, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .padding(.trailing, -10)
+                    .buttonStyle(PressScaleStyle())
                     .accessibilityLabel("Clear search")
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .frame(minHeight: 48)
             .background(BacalahColor.ink800, in: Capsule())
 
@@ -104,18 +103,20 @@ struct SearchView: View {
                             ZStack {
                                 Circle().fill(BacalahColor.ember)
                                 Text("\(model.filters.activeCount)")
-                                    .font(Font.custom("Manrope-Bold", size: 11, relativeTo: .caption2))
+                                    .font(BacalahFont.caption)
                                     .foregroundStyle(BacalahColor.onEmber)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
                             }
                             .frame(width: 20, height: 20)
-                            .offset(x: 3, y: -3)
+                            .offset(x: 2, y: -2)
                             .accessibilityHidden(true)
                         }
                     }
             }
             .buttonStyle(PressScaleStyle())
             .frame(width: 48, height: 48)
-            .accessibilityLabel("Filters")
+            .accessibilityLabel("Search filters")
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
@@ -130,15 +131,27 @@ struct SearchView: View {
 
     private var resultsArea: some View {
         ZStack(alignment: .top) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    contentBody
-                    Color.clear.frame(height: 24)
+            if isIdle && !model.loading && model.results.isEmpty && model.error == nil {
+                idleState
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            } else if model.hasSearched && model.results.isEmpty && !model.loading && model.error == nil {
+                Text("Nothing matched. Try fewer words or another filter.")
+                    .font(BacalahFont.body)
+                    .foregroundStyle(BacalahColor.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        contentBody
+                        Color.clear.frame(height: 24)
+                    }
+                    .padding(.top, 8)
                 }
-                .padding(.top, 8)
+                .scrollIndicators(.hidden)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
 
             if model.loading && !model.results.isEmpty {
                 Rectangle()
@@ -168,7 +181,6 @@ struct SearchView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 32)
-                .padding(.top, 56)
         } else if !model.results.isEmpty {
             Text("\(model.total) results")
                 .font(BacalahFont.caption)
@@ -214,14 +226,13 @@ struct SearchView: View {
             Text("Search MangaDex")
                 .font(BacalahFont.title)
                 .foregroundStyle(BacalahColor.textPrimary)
-            Text("Find series by title, genre, status or year")
+            Text("Search by title, genre, status or year")
                 .font(BacalahFont.body)
                 .foregroundStyle(BacalahColor.textSecondary)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
-        .padding(.top, 96)
     }
 
     private var skeletonRows: some View {
@@ -235,7 +246,7 @@ struct SearchView: View {
                     SkeletonBox(cornerRadius: 6)
                         .frame(width: 110, height: 12)
                 }
-                .padding(.top, 10)
+                .padding(.top, 8)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
@@ -326,8 +337,9 @@ private struct FilterSheetView: View {
                 Button("Reset") {
                     model.resetDraft()
                 }
+                .buttonStyle(PressScaleStyle())
                 .font(BacalahFont.label)
-                .foregroundStyle(BacalahColor.ember)
+                .foregroundStyle(BacalahColor.textSecondary)
                 .frame(minWidth: 64, minHeight: 48)
 
                 Spacer(minLength: 8)
@@ -342,7 +354,6 @@ private struct FilterSheetView: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(BacalahColor.ink900)
     }
 
     private var statusSection: some View {
@@ -392,20 +403,19 @@ private struct FilterSheetView: View {
                     HStack(spacing: 8) {
                         Text(model.draft.year.map { String($0) } ?? "Any year")
                             .font(BacalahFont.label)
-                            .foregroundStyle(model.draft.year == nil ? BacalahColor.textPrimary : BacalahColor.onEmber)
+                            .foregroundStyle(BacalahColor.textPrimary)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(model.draft.year == nil ? BacalahColor.textSecondary : BacalahColor.onEmber)
+                            .foregroundStyle(BacalahColor.textSecondary)
                             .accessibilityHidden(true)
                     }
                     .padding(.horizontal, 16)
-                    .frame(minHeight: 36)
-                    .background(
-                        model.draft.year == nil ? BacalahColor.ink800 : BacalahColor.ember,
-                        in: Capsule()
-                    )
-                    .frame(minHeight: 48)
+                    .frame(height: 40)
+                    .background(BacalahColor.ink800, in: Capsule())
                 }
+                .buttonStyle(PressScaleStyle())
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
                 .menuIndicator(.hidden)
                 .accessibilityLabel("Year filter")
                 .accessibilityValue(model.draft.year.map { String($0) } ?? "Any year")
@@ -432,9 +442,9 @@ private struct FilterSheetView: View {
             } else {
                 ChipFlowLayout(spacing: 8, lineSpacing: 0) {
                     ForEach([96.0, 124.0, 88.0, 136.0, 108.0, 116.0], id: \.self) { width in
-                        SkeletonBox(cornerRadius: 18)
-                            .frame(width: width, height: 36)
-                            .padding(.vertical, 6)
+                        SkeletonBox(cornerRadius: 20)
+                            .frame(width: width, height: 40)
+                            .padding(.vertical, 4)
                     }
                 }
                 .accessibilityHidden(true)
@@ -450,14 +460,14 @@ private struct FilterSheetView: View {
         return Button {
             model.cycleGenre(tag.id)
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if included {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 16, weight: .medium))
                         .accessibilityHidden(true)
                 } else if excluded {
                     Image(systemName: "minus")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 16, weight: .medium))
                         .accessibilityHidden(true)
                 }
                 Text(tag.name)
@@ -465,18 +475,20 @@ private struct FilterSheetView: View {
                     .lineLimit(1)
             }
             .foregroundStyle(included ? BacalahColor.onEmber : (excluded ? BacalahColor.ember : BacalahColor.textPrimary))
-            .padding(.horizontal, 14)
-            .frame(height: 36)
+            .padding(.horizontal, 16)
+            .frame(height: 40)
             .background {
                 if included {
                     Capsule().fill(BacalahColor.ember)
+                } else if excluded {
+                    Capsule().fill(Color.clear)
                 } else {
                     Capsule().fill(BacalahColor.ink800)
                 }
             }
             .overlay {
                 if excluded {
-                    Capsule().strokeBorder(BacalahColor.ember, lineWidth: 1.5)
+                    Capsule().strokeBorder(BacalahColor.ember, lineWidth: 1)
                 }
             }
             .frame(minHeight: 48)

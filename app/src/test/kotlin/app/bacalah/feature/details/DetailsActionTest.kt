@@ -196,6 +196,68 @@ class DetailsActionTest {
     }
 
     @Test
+    fun newer_completed_chapter_beats_older_unfinished_and_continues_next() {
+        val rows = (1..13).map { n -> row("1", "$n", listOf(chapter("c$n", "$n"))) }
+        val progress = mapOf(
+            ChapterId("c1") to reading(ChapterId("c1"), page = 5, completed = false, updatedAt = 100),
+            ChapterId("c12") to reading(ChapterId("c12"), page = 20, completed = true, updatedAt = 200),
+        )
+        assertEquals(
+            DetailsAction.Continue(ChapterId("c13"), "13", 0),
+            detailsAction(rows, progress, emptyList()),
+        )
+    }
+
+    @Test
+    fun latest_completed_chapter_without_later_row_offers_read_again_despite_older_unfinished() {
+        val rows = (1..12).map { n -> row("1", "$n", listOf(chapter("c$n", "$n"))) }
+        val progress = mapOf(
+            ChapterId("c1") to reading(ChapterId("c1"), page = 5, completed = false, updatedAt = 100),
+            ChapterId("c12") to reading(ChapterId("c12"), page = 20, completed = true, updatedAt = 200),
+        )
+        assertEquals(DetailsAction.ReadAgain(ChapterId("c1")), detailsAction(rows, progress, emptyList()))
+    }
+
+    @Test
+    fun marking_older_chapter_unread_updates_latest_timestamp_and_continues_it() {
+        val rows = (1..13).map { n -> row("1", "$n", listOf(chapter("c$n", "$n"))) }
+        val progress = mapOf(
+            ChapterId("c1") to reading(ChapterId("c1"), page = 0, completed = false, updatedAt = 300),
+            ChapterId("c12") to reading(ChapterId("c12"), page = 20, completed = true, updatedAt = 200),
+        )
+        assertEquals(
+            DetailsAction.Continue(ChapterId("c1"), "1", 0),
+            detailsAction(rows, progress, emptyList()),
+        )
+    }
+
+    @Test
+    fun single_latest_unfinished_entry_continues_at_saved_page() {
+        val rows = listOf("1", "5", "9").map { n -> row("1", n, listOf(chapter("c$n", n))) }
+        val progress = mapOf(
+            ChapterId("c1") to reading(ChapterId("c1"), page = 2, completed = false, updatedAt = 100),
+            ChapterId("c5") to reading(ChapterId("c5"), page = 9, completed = false, updatedAt = 500),
+            ChapterId("c9") to reading(ChapterId("c9"), page = 1, completed = true, updatedAt = 200),
+        )
+        assertEquals(
+            DetailsAction.Continue(ChapterId("c5"), "5", 9),
+            detailsAction(rows, progress, emptyList()),
+        )
+    }
+
+    @Test
+    fun oneshot_continue_uses_null_number_payload_for_label() {
+        val rows = listOf(row(null, null, listOf(chapter("oneshot", null))))
+        val progress = mapOf(
+            ChapterId("oneshot") to reading(ChapterId("oneshot"), page = 3, completed = false, updatedAt = 50),
+        )
+        assertEquals(
+            DetailsAction.Continue(ChapterId("oneshot"), null, 3),
+            detailsAction(rows, progress, emptyList()),
+        )
+    }
+
+    @Test
     fun long_strip_and_web_comic_tags_trigger_vertical_default() {
         assertTrue(hasLongStripTag(listOf(Tag("t1", "Long Strip", "format"))))
         assertTrue(hasLongStripTag(listOf(Tag("t2", "Web Comic", "format"))))

@@ -74,6 +74,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -176,16 +178,28 @@ fun SearchScreen(
         ) {
             when {
                 state.results.isNotEmpty() -> {
-                    SearchResultsList(
-                        state = state,
-                        listState = listState,
-                        animatedVisibilityScope = animatedVisibilityScope,
-                        onOpenManga = { mangaId, key ->
-                            coverTransitionKeyState.value = key
-                            onOpenManga(mangaId)
-                        },
-                        onLoadMore = model::loadMore,
-                    )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (state.loading) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .background(BacalahColors.Ember),
+                            )
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            SearchResultsList(
+                                state = state,
+                                listState = listState,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                onOpenManga = { mangaId, key ->
+                                    coverTransitionKeyState.value = key
+                                    onOpenManga(mangaId)
+                                },
+                                onLoadMore = model::loadMore,
+                            )
+                        }
+                    }
                 }
 
                 state.loading && state.results.isEmpty() -> {
@@ -346,7 +360,7 @@ private fun FilterButton(
             Icon(
                 imageVector = Icons.Rounded.Tune,
                 contentDescription = "Search filters",
-                tint = if (activeCount > 0) BacalahColors.Ember else BacalahColors.TextPrimary,
+                tint = BacalahColors.TextPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -354,16 +368,17 @@ private fun FilterButton(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = (-1).dp, y = 1.dp)
-                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                    .background(BacalahColors.Ember, CircleShape)
-                    .padding(horizontal = 4.dp),
+                    .offset(x = (-2).dp, y = 2.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(BacalahColors.Ember),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "$activeCount",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = BacalahColors.OnEmber,
+                    maxLines = 1,
                 )
             }
         }
@@ -392,17 +407,6 @@ private fun SearchResultsList(
                 style = MaterialTheme.typography.bodySmall,
                 color = BacalahColors.TextSecondary,
             )
-        }
-        if (state.loading) {
-            item(key = "refresh_bar") {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp),
-                    color = BacalahColors.Ember,
-                    trackColor = Color.Transparent,
-                )
-            }
         }
         items(
             items = state.results,
@@ -602,7 +606,7 @@ private fun FilterSheet(
                 SectionHeading(text = "Status", modifier = Modifier.padding(top = 20.dp, bottom = 12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     listOf(
                         PublicationStatus.ONGOING,
@@ -618,10 +622,10 @@ private fun FilterSheet(
                     }
                 }
 
-                SectionHeading(text = "Demographics", modifier = Modifier.padding(top = 28.dp, bottom = 12.dp))
+                SectionHeading(text = "Demographics", modifier = Modifier.padding(top = 32.dp, bottom = 12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     listOf(
                         "shounen" to "Shounen",
@@ -637,13 +641,13 @@ private fun FilterSheet(
                     }
                 }
 
-                SectionHeading(text = "Year", modifier = Modifier.padding(top = 28.dp, bottom = 12.dp))
+                SectionHeading(text = "Year", modifier = Modifier.padding(top = 32.dp, bottom = 12.dp))
                 YearPicker(
                     selectedYear = draft.year,
                     onSetYear = onSetYear,
                 )
 
-                SectionHeading(text = "Genres", modifier = Modifier.padding(top = 28.dp, bottom = 4.dp))
+                SectionHeading(text = "Genres", modifier = Modifier.padding(top = 32.dp, bottom = 4.dp))
                 Text(
                     text = "Tap to include, tap again to exclude",
                     style = MaterialTheme.typography.bodySmall,
@@ -675,7 +679,7 @@ private fun FilterSheet(
                         val genreTags = state.tags.filter { it.group == "genre" || it.group == "theme" }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
                             modifier = Modifier.padding(bottom = 20.dp),
                         ) {
                             genreTags.forEach { tag ->
@@ -759,7 +763,7 @@ private fun YearPicker(
             modifier = Modifier.heightIn(max = 320.dp),
         ) {
             DropdownMenuItem(
-                text = { Text(text = "Any", style = MaterialTheme.typography.labelLarge, color = BacalahColors.TextPrimary) },
+                text = { Text(text = "Any year", style = MaterialTheme.typography.labelLarge, color = BacalahColors.TextPrimary) },
                 onClick = {
                     onSetYear(null)
                     expanded = false
@@ -794,46 +798,56 @@ private fun GenreChip(
     }
     val contentColor = when {
         included -> BacalahColors.OnEmber
-        excluded -> BacalahColors.Ember
         else -> BacalahColors.TextPrimary
     }
     Row(
         modifier = Modifier
+            .semantics {
+                stateDescription = if (included) "Included" else if (excluded) "Excluded" else ""
+            }
             .clip(CircleShape)
-            .background(background)
-            .then(
-                if (excluded) {
-                    Modifier.border(1.dp, BacalahColors.Ember, CircleShape)
-                } else {
-                    Modifier
-                },
-            )
             .clickable(onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .height(48.dp)
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (included) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(16.dp),
+        Row(
+            modifier = Modifier
+                .height(40.dp)
+                .clip(CircleShape)
+                .background(background)
+                .then(
+                    if (excluded) {
+                        Modifier.border(1.dp, BacalahColors.Ember, CircleShape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (included) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            } else if (excluded) {
+                Icon(
+                    imageVector = Icons.Rounded.Remove,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = tag.name,
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
             )
-            Spacer(modifier = Modifier.width(6.dp))
-        } else if (excluded) {
-            Icon(
-                imageVector = Icons.Rounded.Remove,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
         }
-        Text(
-            text = tag.name,
-            style = MaterialTheme.typography.labelLarge,
-            color = contentColor,
-        )
     }
 }

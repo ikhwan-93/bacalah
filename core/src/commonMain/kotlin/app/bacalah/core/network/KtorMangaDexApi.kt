@@ -4,6 +4,7 @@ import app.bacalah.core.model.Chapter
 import app.bacalah.core.model.ChapterId
 import app.bacalah.core.model.ChapterPage
 import app.bacalah.core.model.ContentPolicy
+import app.bacalah.core.model.ContentRating
 import app.bacalah.core.model.Manga
 import app.bacalah.core.model.MangaId
 import app.bacalah.core.model.MangaPage
@@ -49,11 +50,12 @@ class KtorMangaDexApi(
             add("order[latestUploadedChapter]", "desc")
         }
 
+    @Suppress("UNUSED_PARAMETER")
     override suspend fun latestChapters(chapterIds: List<ChapterId>, language: String, limit: Int): List<Chapter> {
         if (chapterIds.isEmpty()) return emptyList()
         val url = ApiUrl("/chapter").apply {
             addAll("ids[]", chapterIds.map { it.value })
-            add("translatedLanguage[]", language)
+            addAll("contentRating[]", ALL_CONTENT_RATINGS)
             addAll("includes[]", listOf("scanlation_group"))
             add("limit", limit)
         }.build()
@@ -82,6 +84,7 @@ class KtorMangaDexApi(
         ids.chunked(BATCH_SIZE).flatMap { chunk ->
             val url = ApiUrl("/manga").apply {
                 addAll("ids[]", chunk.map { it.value })
+                addAll("contentRating[]", ALL_CONTENT_RATINGS)
                 addAll("includes[]", MANGA_INCLUDES)
                 add("limit", BATCH_SIZE)
                 add("offset", 0)
@@ -265,6 +268,14 @@ class KtorMangaDexApi(
         const val BASE_URL = "https://api.mangadex.org"
         const val BATCH_SIZE = 100
         val MANGA_INCLUDES = listOf("cover_art", "author", "artist")
+
+        /** Every rating MangaDex accepts: explicit-ID lookups must resolve adult titles too, and never [ContentRating.UNKNOWN]. */
+        val ALL_CONTENT_RATINGS = listOf(
+            ContentRating.SAFE,
+            ContentRating.SUGGESTIVE,
+            ContentRating.EROTICA,
+            ContentRating.PORNOGRAPHIC,
+        ).map { it.wire }
     }
 }
 

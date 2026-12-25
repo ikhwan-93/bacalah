@@ -11,7 +11,9 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 data class ContinueReading(
     val manga: Manga,
@@ -36,7 +38,7 @@ class HistoryRepository(
      * it. An existing manga row is never modified: `insertMangaIfAbsent` ignores it, so its title, reading
      * direction and added time survive.
      */
-    suspend fun record(mangaId: MangaId, chapterId: ChapterId, page: Int) {
+    suspend fun record(mangaId: MangaId, chapterId: ChapterId, page: Int) = withContext(Dispatchers.Default) {
         val timestamp = now()
         db.transaction {
             db.mangaQueries.insertMangaIfAbsent(
@@ -78,9 +80,10 @@ class HistoryRepository(
                     )
                 }
             }
+            .flowOn(Dispatchers.Default)
 
     /** Removes the manga from the continue-reading shelf. */
-    suspend fun remove(mangaId: MangaId) {
+    suspend fun remove(mangaId: MangaId) = withContext(Dispatchers.Default) {
         db.historyQueries.deleteHistory(mangaId.value)
     }
 }

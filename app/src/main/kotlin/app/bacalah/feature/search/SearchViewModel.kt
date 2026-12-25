@@ -107,7 +107,7 @@ class SearchViewModel(
 
     fun loadMore() {
         val current = _state.value
-        if (!current.hasMore || current.loading || current.loadingMore) return
+        if (!current.hasMore || current.loading || current.loadingMore || current.nextOffset >= MAX_SEARCH_OFFSET) return
         val gen = generation
         loadMoreJob?.cancel()
         loadMoreJob = viewModelScope.launch {
@@ -122,7 +122,7 @@ class SearchViewModel(
                         results = (s.results + page.items).distinctBy { it.id },
                         total = page.total,
                         nextOffset = next,
-                        hasMore = next < page.total,
+                        hasMore = next < minOf(page.total, MAX_SEARCH_OFFSET),
                         loadingMore = false,
                         pagingError = null,
                     )
@@ -243,7 +243,7 @@ class SearchViewModel(
                     results = page.items.distinctBy { it.id },
                     total = page.total,
                     nextOffset = next,
-                    hasMore = next < page.total,
+                    hasMore = next < minOf(page.total, MAX_SEARCH_OFFSET),
                     loading = false,
                     loadingMore = false,
                     error = null,
@@ -334,5 +334,6 @@ class SearchViewModel(
 
     private companion object {
         const val DEBOUNCE_MILLIS = 350L
+        const val MAX_SEARCH_OFFSET = 10_000
     }
 }

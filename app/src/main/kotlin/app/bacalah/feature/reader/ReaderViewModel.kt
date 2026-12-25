@@ -45,6 +45,7 @@ data class ReaderUiState(
     val zoomed: Boolean = false,
     val nextChapter: Chapter? = null,
     val nextChapterId: ChapterId? = null,
+    val nextChapterLookupFailed: Boolean = false,
     val failedPages: Set<Int> = emptySet(),
     val pagePaths: Map<Int, String> = emptyMap(),
 )
@@ -65,6 +66,7 @@ class ReaderViewModel(
     private var currentChapterId: ChapterId = chapterId
     private var loadedChapter: LoadedChapter? = null
     private var loadJob: Job? = null
+    private var nextLookupJob: Job? = null
     private var chromeHideJob: Job? = null
     private var prefetchRequested = false
     private var switchingChapter = false
@@ -88,6 +90,7 @@ class ReaderViewModel(
         inFlightPages.clear()
         prefetchRequested = false
         chromeHideJob?.cancel()
+        nextLookupJob?.cancel()
         loadJob = viewModelScope.launch {
             val keepDirection = _state.value.direction
             loadedChapter = null
@@ -169,7 +172,7 @@ class ReaderViewModel(
                 )
             }
             preloadAround(start)
-            launch { updateNextChapter(loaded.chapter.id) }
+            nextLookupJob = launch { updateNextChapter(loaded.chapter.id) }
         }
     }
 
@@ -328,29 +331,49 @@ class ReaderViewModel(
         loadPageIfNeeded(pageIndex + 2)
     }
 
-    private suspend fun loadRows(): List<ChapterRow> = try {
-        withTimeoutOrNull(ROWS_TIMEOUT_MS) {
-            manga.chapters(mangaId).filter { it.isNotEmpty() }.first()
-        }.orEmpty()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        emptyList()
-    }
+    private data class RowsLookup(val rows: List<ChapterRow>, val fresh: Boolean, val failed: Boolean)
 
-    private suspend fun updateNextChapter(forChapterId: ChapterId) {
-        val rows = loadRows()
-        val nextId = try {
-            reader.nextChapterId(forChapterId, rows)
+    private suspend fun loadRows(): RowsLookup {
+        val fresh = try {
+            withTimeoutOrNull(ROWS_TIMEOUT_MS) { manga.refreshChapters(mangaId) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             null
         }
-        val nextChapter = nextId?.let { id ->
-            rows.firstNotNullOfOrNull { row -> row.chapters.firstOrNull { it.id == id } }
+        if (fresh != null) return RowsLookup(fresh, fresh = true, failed = false)
+        val stored = try {
+            manga.storedChapters(mangaId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return if (stored != null) {
+            RowsLookup(stored, fresh = false, failed = stored.isEmpty())
+        } else {
+            RowsLookup(emptyList(), fresh = false, failed = true)
+        }
+    }
+
+    private suspend fun updateNextChapter(forChapterId: ChapterId) {
+        val lookup = loadRows()
+        var lookupThrew = false
+        val nextId = try {
+            reader.nextChapterId(forChapterId, lookup.rows)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            lookupThrew = true
+            null
+        }
+        val failed = !lookup.fresh && lookup.failed || lookupThrew
+        val nextChapter = if (failed || nextId == null) {
+            null
+        } else {
+            lookup.rows.firstNotNullOfOrNull { row -> row.chapters.firstOrNull { it.id == nextId } }
                 ?: try {
-                    manga.chapter(id)
+                    manga.chapter(nextId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -358,8 +381,20 @@ class ReaderViewModel(
                 }
         }
         if (currentChapterId == forChapterId) {
-            _state.update { it.copy(nextChapterId = nextId, nextChapter = nextChapter) }
+            _state.update {
+                it.copy(
+                    nextChapterId = if (failed) null else nextId,
+                    nextChapter = nextChapter,
+                    nextChapterLookupFailed = failed || (nextId != null && nextChapter == null),
+                )
+            }
         }
+    }
+
+    fun retryNextChapterLookup() {
+        if (nextLookupJob?.isActive == true) return
+        val target = _state.value.chapterId
+        nextLookupJob = viewModelScope.launch { updateNextChapter(target) }
     }
 
     fun nextChapter() {
@@ -404,10 +439,12 @@ class ReaderViewModel(
                         failedPages = emptySet(),
                         nextChapter = null,
                         nextChapterId = null,
+                        nextChapterLookupFailed = false,
                     )
                 }
                 preloadAround(0)
-                launch { updateNextChapter(targetId) }
+                nextLookupJob?.cancel()
+                nextLookupJob = launch { updateNextChapter(targetId) }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Exception) {
@@ -423,6 +460,7 @@ class ReaderViewModel(
     override fun onCleared() {
         chromeHideJob?.cancel()
         loadJob?.cancel()
+        nextLookupJob?.cancel()
         appScope.cancel()
         super.onCleared()
     }

@@ -13,14 +13,14 @@ struct RootView: View {
                 HomeView(api: core.api, router: router)
                     .navigationDestination(for: Route.self, destination: destination)
             }
-            .tabItem { Label("Home", systemImage: "house.fill") }
+            .tabItem { Label("Home", systemImage: "house") }
             .tag(Tab.home)
 
             NavigationStack(path: $router.libraryPath) {
                 LibraryView(api: core.api, router: router)
                     .navigationDestination(for: Route.self, destination: destination)
             }
-            .tabItem { Label("Library", systemImage: "books.vertical.fill") }
+            .tabItem { Label("Library", systemImage: "books.vertical") }
             .tag(Tab.library)
 
             NavigationStack(path: $router.searchPath) {
@@ -34,7 +34,7 @@ struct RootView: View {
                 SettingsView(api: core.api, router: router)
                     .navigationDestination(for: Route.self, destination: destination)
             }
-            .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+            .tabItem { Label("Settings", systemImage: "gearshape") }
             .tag(Tab.settings)
         }
         .tint(BacalahColor.ember)

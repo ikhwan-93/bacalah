@@ -169,6 +169,7 @@ class KtorMangaDexApiTest {
             assertTrue(query.contains("includes[]=cover_art&includes[]=author"), query)
             assertTrue(query.contains("includes[]=artist"), query)
             assertTrue(query.contains("limit=100"), query)
+            assertEquals(ALL_RATING_PARAMS, request.url.parameters.getAll("contentRating[]"))
         }
         assertEquals(ids, manga.map { it.id })
         assertEquals("Title manga-1", manga.first().title)
@@ -207,25 +208,62 @@ class KtorMangaDexApiTest {
         assertEquals(listOf(ScanlationGroup(GroupId("group-1"), "Group")), chapter.groups)
     }
 
-    @Test fun latest_chapters_queries_by_chapter_ids_and_language() = runTest {
+    @Test fun latest_chapters_queries_by_ids_without_language_filter_and_with_all_ratings() = runTest {
         val api = api { respondJson(LATEST_CHAPTERS_JSON) }
         val chapters = api.latestChapters(listOf(ChapterId("ch-1"), ChapterId("ch-2")), "en", 100)
 
         val request = requests.single()
         assertTrue(request.url.encodedPath.endsWith("/chapter"), request.url.toString())
         val query = request.url.toString()
-        assertTrue(query.contains("translatedLanguage[]=en"), query)
+        assertFalse(query.contains("translatedLanguage[]"), query)
         assertTrue(query.contains("limit=100"), query)
         assertFalse(query.contains("order[publishAt]"), query)
         assertTrue(request.url.parameters.getAll("manga").orEmpty().isEmpty(), query)
         assertTrue(request.url.parameters.getAll("manga[]").orEmpty().isEmpty(), query)
         assertEquals(listOf("ch-1", "ch-2"), request.url.parameters.getAll("ids[]"))
-        assertEquals("en", request.url.parameters["translatedLanguage[]"])
+        assertNull(request.url.parameters["translatedLanguage[]"])
+        assertEquals(ALL_RATING_PARAMS, request.url.parameters.getAll("contentRating[]"))
         assertEquals("100", request.url.parameters["limit"])
 
         assertEquals(listOf(MangaId("manga-1"), MangaId("manga-2")), chapters.map { it.mangaId })
         assertEquals(listOf("ch-1", "ch-2"), chapters.map { it.id.value })
         assertEquals(listOf("162", "3"), chapters.map { it.number })
+    }
+
+    @Test fun latest_chapters_maps_a_chapter_uploaded_in_another_language() = runTest {
+        val koreanChapter = """
+            {
+              "result": "ok",
+              "response": "collection",
+              "data": [
+                {
+                  "id": "ch-ko",
+                  "type": "chapter",
+                  "attributes": {
+                    "volume": null,
+                    "chapter": "42",
+                    "title": null,
+                    "translatedLanguage": "ko",
+                    "pages": 14,
+                    "publishAt": "2026-12-20T10:00:00+00:00",
+                    "externalUrl": null,
+                    "isUnavailable": false
+                  },
+                  "relationships": [ { "id": "manga-9", "type": "manga" } ]
+                }
+              ],
+              "limit": 100,
+              "offset": 0,
+              "total": 1
+            }
+        """.trimIndent()
+        val api = api { respondJson(koreanChapter) }
+        val chapters = api.latestChapters(listOf(ChapterId("ch-ko")), "en", 100)
+
+        assertEquals(listOf("ch-ko"), chapters.map { it.id.value })
+        assertEquals(listOf("42"), chapters.map { it.number })
+        assertEquals("ko", chapters.single().language)
+        assertNull(requests.single().url.parameters["translatedLanguage[]"])
     }
 
     @Test fun latest_chapters_with_no_manga_ids_skips_request() = runTest {
@@ -393,6 +431,7 @@ class KtorMangaDexApiTest {
     }
 
     private companion object {
+        private val ALL_RATING_PARAMS = listOf("safe", "suggestive", "erotica", "pornographic")
         private val MANGA_PAGE_JSON = """
             {
               "result": "ok",

@@ -97,6 +97,7 @@ fun LibraryScreen(
     animatedVisibilityScope: AnimatedVisibilityScope,
     initialShowDownloads: Boolean,
     onOpenManga: (MangaId) -> Unit,
+    onOpenReader: (MangaId, ChapterId, Int) -> Unit,
     onSearchClick: () -> Unit,
 ) {
     val viewModel: LibraryViewModel = viewModel(
@@ -109,13 +110,16 @@ fun LibraryScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val reducedMotion = LocalReducedMotion.current
     val coverTransitionKeyState = LocalCoverTransitionKey.current
-    var hasStaggered by rememberSaveable { mutableStateOf(false) }
+    var initialStaggerActive by rememberSaveable { mutableStateOf(true) }
 
-    LaunchedEffect(state.libraryLoaded, reducedMotion) {
-        if (state.libraryLoaded && !hasStaggered) {
-            if (!reducedMotion) delay(600)
-            hasStaggered = true
+    LaunchedEffect(state.libraryLoaded, state.filteredEntries.isNotEmpty(), reducedMotion) {
+        if (!state.libraryLoaded || state.filteredEntries.isEmpty()) return@LaunchedEffect
+        if (reducedMotion) {
+            initialStaggerActive = false
+            return@LaunchedEffect
         }
+        delay(600)
+        initialStaggerActive = false
     }
 
     LaunchedEffect(initialShowDownloads) {
@@ -142,6 +146,7 @@ fun LibraryScreen(
                 onPause = viewModel::pause,
                 onResume = viewModel::resume,
                 onCancel = viewModel::cancel,
+                onOpenReader = onOpenReader,
             )
         } else {
             Spacer(modifier = Modifier.height(12.dp))
@@ -177,7 +182,7 @@ fun LibraryScreen(
                     else -> {
                         LibraryGrid(
                             entries = state.filteredEntries,
-                            hasStaggered = hasStaggered,
+                            initialStaggerActive = initialStaggerActive,
                             reducedMotion = reducedMotion,
                             animatedVisibilityScope = animatedVisibilityScope,
                             onOpenManga = { mangaId, key ->
@@ -273,14 +278,14 @@ private fun DownloadsEntryRow(summary: String, onClick: () -> Unit) {
             .clip(RoundedCornerShape(16.dp))
             .background(BacalahColors.Ink900)
             .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 68.dp)
+            .heightIn(min = 64.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Rounded.Download,
             contentDescription = null,
-            tint = BacalahColors.Ember,
+            tint = BacalahColors.TextSecondary,
             modifier = Modifier.size(24.dp),
         )
         Spacer(modifier = Modifier.width(12.dp))
@@ -345,20 +350,12 @@ private fun LibraryEmptyState(onSearchClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(96.dp)
-                .clip(CircleShape)
-                .background(BacalahColors.Ink900),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                contentDescription = null,
-                tint = BacalahColors.TextSecondary,
-                modifier = Modifier.size(44.dp),
-            )
-        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+            contentDescription = null,
+            tint = BacalahColors.TextSecondary,
+            modifier = Modifier.size(48.dp),
+        )
         Spacer(modifier = Modifier.height(24.dp))
         EmptyState(
             title = "Nothing saved yet",
@@ -372,7 +369,7 @@ private fun LibraryEmptyState(onSearchClick: () -> Unit) {
 @Composable
 private fun LibraryGrid(
     entries: List<LibraryEntry>,
-    hasStaggered: Boolean,
+    initialStaggerActive: Boolean,
     reducedMotion: Boolean,
     animatedVisibilityScope: AnimatedVisibilityScope,
     onOpenManga: (MangaId, String) -> Unit,
@@ -392,7 +389,7 @@ private fun LibraryGrid(
             LibraryCard(
                 entry = entry,
                 index = index,
-                animateInitial = index < 8 && !hasStaggered && !reducedMotion,
+                animateInitial = initialStaggerActive && index < 8 && !reducedMotion,
                 reducedMotion = reducedMotion,
                 animatedVisibilityScope = animatedVisibilityScope,
                 onOpenManga = onOpenManga,
@@ -449,7 +446,6 @@ private fun LibraryCard(
                 scaleY = pressScale
                 this.alpha = alpha.value
             }
-            .clip(RoundedCornerShape(16.dp))
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
@@ -499,6 +495,7 @@ private fun LibraryCard(
             text = entry.manga.title,
             style = MaterialTheme.typography.titleMedium,
             color = BacalahColors.TextPrimary,
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -519,6 +516,7 @@ private fun DownloadsBody(
     onPause: (ChapterId) -> Unit,
     onResume: (ChapterId) -> Unit,
     onCancel: (ChapterId) -> Unit,
+    onOpenReader: (MangaId, ChapterId, Int) -> Unit,
 ) {
     if (downloads.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -541,6 +539,11 @@ private fun DownloadsBody(
                 onPause = { onPause(row.download.chapterId) },
                 onResume = { onResume(row.download.chapterId) },
                 onCancel = { onCancel(row.download.chapterId) },
+                onOpen = if (row.download.state == DownloadState.COMPLETED) {
+                    { onOpenReader(row.download.mangaId, row.download.chapterId, 0) }
+                } else {
+                    null
+                },
             )
         }
     }
@@ -552,13 +555,20 @@ private fun DownloadRowCard(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onCancel: () -> Unit,
+    onOpen: (() -> Unit)?,
 ) {
     val download = row.download
+    val cardClickModifier = if (onOpen != null) {
+        Modifier.clickable(role = Role.Button, onClick = onOpen)
+    } else {
+        Modifier
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(BacalahColors.Ink900)
+            .then(cardClickModifier)
             .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
@@ -600,13 +610,13 @@ private fun DownloadRowCard(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        color = BacalahColors.Ember,
+                        color = BacalahColors.EmberBright,
                         trackColor = BacalahColors.Ink800,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "${download.pagesDone} / ${download.pagesTotal}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = BacalahColors.TextSecondary,
                     )
                 } else {
@@ -627,9 +637,9 @@ private fun DownloadRowCard(
                 if (download.state == DownloadState.FAILED) {
                     Box(
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button, onClick = onResume),
+                            .clickable(role = Role.Button, onClick = onResume)
+                            .padding(vertical = 4.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         Text(
@@ -654,19 +664,18 @@ private fun DownloadRowCard(
         ) {
             when (download.state) {
                 DownloadState.QUEUED, DownloadState.DOWNLOADING -> {
-                    DownloadTextButton(text = "Pause", color = BacalahColors.TextSecondary, onClick = onPause)
+                    DownloadTextButton(text = "Pause", color = BacalahColors.TextPrimary, onClick = onPause)
                     DownloadTextButton(text = "Cancel", color = BacalahColors.TextSecondary, onClick = onCancel)
                 }
                 DownloadState.PAUSED -> {
-                    DownloadTextButton(text = "Resume", color = BacalahColors.Ember, onClick = onResume)
+                    DownloadTextButton(text = "Resume", color = BacalahColors.TextPrimary, onClick = onResume)
                     DownloadTextButton(text = "Cancel", color = BacalahColors.TextSecondary, onClick = onCancel)
                 }
                 DownloadState.FAILED -> {
-                    DownloadTextButton(text = "Retry", color = BacalahColors.Ember, onClick = onResume)
                     DownloadTextButton(text = "Cancel", color = BacalahColors.TextSecondary, onClick = onCancel)
                 }
                 DownloadState.COMPLETED -> {
-                    DownloadTextButton(text = "Delete", color = BacalahColors.EmberBright, onClick = onCancel)
+                    DownloadTextButton(text = "Delete download", color = BacalahColors.TextSecondary, onClick = onCancel)
                 }
             }
         }

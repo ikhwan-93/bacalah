@@ -71,7 +71,11 @@ object Labels {
         else -> formatTenths(divRoundHalfUp(value * 10L, 1_000_000L)) + "m"
     }
 
-    fun decimal(value: Double): String = formatTenths(round(value * 10).toLong())
+    /** Rating with exactly one decimal place ("8.0", "8.4"); unlike [compactCount] it keeps a trailing zero. */
+    fun decimal(value: Double): String {
+        val tenths = round(value * 10).toLong()
+        return "${tenths / 10}.${abs(tenths % 10)}"
+    }
 
     fun latestUpdateLine(
         chapterNumber: String?,

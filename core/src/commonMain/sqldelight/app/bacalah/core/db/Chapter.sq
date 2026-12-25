@@ -25,3 +25,6 @@ SELECT * FROM chapter WHERE mangaId = ? ORDER BY chapterIndex ASC;
 
 deleteChaptersByManga:
 DELETE FROM chapter WHERE mangaId = ?;
+
+deleteChaptersByMangaForLanguage:
+DELETE FROM chapter WHERE mangaId = ? AND language = ? AND id NOT IN (SELECT chapterId FROM download);

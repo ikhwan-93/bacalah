@@ -14,11 +14,16 @@ import Core
 /// - Strings (`language`):
 ///   `FlowListeners.string { code in ... }`
 /// - Anything else: `RawListener { value in ... }`
-class Listener<T: AnyObject>: NSObject, IosListener {
+///
+/// Every listener conforms to `IosErrorListener`, so an error terminating its Kotlin flow is delivered to
+/// `onError` on the main thread (defaulting to a no-op so existing call sites compile unchanged).
+class Listener<T: AnyObject>: NSObject, IosListener, IosErrorListener {
     private let handler: (T) -> Void
+    private let errorHandler: (String) -> Void
 
-    init(_ handler: @escaping (T) -> Void) {
+    init(_ handler: @escaping (T) -> Void, onError: ((String) -> Void)? = nil) {
         self.handler = handler
+        self.errorHandler = onError ?? { _ in }
     }
 
     func onValue(value: Any?) {
@@ -29,15 +34,26 @@ class Listener<T: AnyObject>: NSObject, IosListener {
             DispatchQueue.main.async { [handler] in handler(typed) }
         }
     }
+
+    func onError(message: String) {
+        let callback = errorHandler
+        if Thread.isMainThread {
+            callback(message)
+        } else {
+            DispatchQueue.main.async { callback(message) }
+        }
+    }
 }
 
 /// Receives any raw Kotlin bridge value (`NSArray`, `NSNumber`/`KotlinBoolean`, `String`, bridge class) on the main
 /// thread.
-class RawListener: NSObject, IosListener {
+class RawListener: NSObject, IosListener, IosErrorListener {
     private let handler: (Any?) -> Void
+    private let errorHandler: (String) -> Void
 
-    init(_ handler: @escaping (Any?) -> Void) {
+    init(_ handler: @escaping (Any?) -> Void, onError: ((String) -> Void)? = nil) {
         self.handler = handler
+        self.errorHandler = onError ?? { _ in }
     }
 
     func onValue(value: Any?) {
@@ -47,18 +63,27 @@ class RawListener: NSObject, IosListener {
             DispatchQueue.main.async { [handler] in handler(value) }
         }
     }
+
+    func onError(message: String) {
+        let callback = errorHandler
+        if Thread.isMainThread {
+            callback(message)
+        } else {
+            DispatchQueue.main.async { callback(message) }
+        }
+    }
 }
 
 /// Listener for Kotlin `List<T>` flows. The payload crosses as `NSArray`; elements are kept when they cast to `T`.
 final class ArrayListener<T: AnyObject>: RawListener {
-    convenience init(_ handler: @escaping ([T]) -> Void) {
-        self.init { value in
+    convenience init(_ handler: @escaping ([T]) -> Void, onError: ((String) -> Void)? = nil) {
+        self.init({ value in
             if let items = value as? [T] {
                 handler(items)
             } else if let array = value as? NSArray {
                 handler(array.compactMap { $0 as? T })
             }
-        }
+        }, onError: onError)
     }
 }
 

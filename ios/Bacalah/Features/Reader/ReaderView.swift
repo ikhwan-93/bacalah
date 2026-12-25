@@ -15,7 +15,9 @@ struct ReaderView: View {
     @State private var selectedDisplay = 0
     @State private var selectionInitialized = false
     @State private var showPagePill = false
+    @State private var pillScaleUp = false
     @State private var pillTask: Task<Void, Never>? = nil
+    @State private var pillScaleTask: Task<Void, Never>? = nil
     @State private var verticalScrollRequest: Int? = nil
     @State private var visibleVerticalID: Int? = nil
     @State private var verticalPositioned = false
@@ -54,10 +56,15 @@ struct ReaderView: View {
         .animation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.spatial, value: model.chromeVisible)
         .animation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.effects, value: model.chapterToastVisible)
         .task { await model.start() }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
             model.saveProgress(model.currentPage)
             model.stop()
             pillTask?.cancel()
+            pillScaleTask?.cancel()
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase != .active {
@@ -94,14 +101,16 @@ struct ReaderView: View {
             readyContent
                 .id(model.chapterId)
                 .transition(
-                    .asymmetric(
-                        insertion: .move(edge: model.direction == ReadingDirection.leftToRight ? .trailing : .leading)
-                            .combined(with: .opacity),
-                        removal: .move(edge: model.direction == ReadingDirection.leftToRight ? .leading : .trailing)
-                            .combined(with: .opacity)
-                    )
+                    reduceMotion
+                        ? AnyTransition.opacity
+                        : AnyTransition.asymmetric(
+                            insertion: .move(edge: model.direction == ReadingDirection.leftToRight ? .trailing : .leading)
+                                .combined(with: .opacity),
+                            removal: .move(edge: model.direction == ReadingDirection.leftToRight ? .leading : .trailing)
+                                .combined(with: .opacity)
+                        )
                 )
-                .animation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.handoff, value: model.chapterId)
+                .animation(reduceMotion ? BacalahMotion.reduced : .easeOut(duration: 0.22), value: model.chapterId)
         case .external(let url):
             externalState(url: url)
         case .unavailable:
@@ -135,6 +144,7 @@ struct ReaderView: View {
                     .buttonStyle(PrimaryButtonStyle())
                     .padding(.top, 8)
                 Button("Back") { closeReader() }
+                    .buttonStyle(PressScaleStyle())
                     .font(BacalahFont.label)
                     .foregroundStyle(BacalahColor.textPrimary)
                     .padding(.horizontal, 24)
@@ -159,13 +169,10 @@ struct ReaderView: View {
                     message: "This chapter was deleted or isn’t available. It’s no longer in the reader."
                 )
                 Link("Open on MangaDex", destination: resolveExternalURL(nil))
-                    .font(BacalahFont.label)
-                    .foregroundStyle(BacalahColor.onEmber)
-                    .padding(.horizontal, 20)
-                    .frame(minHeight: 48)
-                    .background(BacalahColor.ember, in: Capsule())
+                    .buttonStyle(PrimaryButtonStyle())
                     .padding(.top, 8)
                 Button("Back") { closeReader() }
+                    .buttonStyle(PressScaleStyle())
                     .font(BacalahFont.label)
                     .foregroundStyle(BacalahColor.textPrimary)
                     .padding(.horizontal, 24)
@@ -188,13 +195,17 @@ struct ReaderView: View {
                 EmptyStateView(
                     title: "Couldn’t open chapter",
                     message: message,
-                    actionLabel: "Try again",
+                    actionLabel: "Retry",
                     action: { Task { await model.retry() } }
                 )
                 Button("Back") { closeReader() }
+                    .buttonStyle(PressScaleStyle())
                     .font(BacalahFont.label)
-                    .foregroundStyle(BacalahColor.textSecondary)
+                    .foregroundStyle(BacalahColor.textPrimary)
+                    .padding(.horizontal, 24)
                     .frame(minHeight: 48)
+                    .background(BacalahColor.ink800, in: Capsule())
+                    .padding(.top, 4)
                 Spacer()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -344,19 +355,19 @@ struct ReaderView: View {
         Button {
             model.retryPage(index)
         } label: {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(BacalahColor.ember)
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(BacalahColor.textSecondary)
                 Text("Tap to retry")
                     .font(BacalahFont.label)
                     .foregroundStyle(BacalahColor.textPrimary)
                 if let detail = model.pageErrors[index], !detail.isEmpty {
                     Text(detail)
                         .font(BacalahFont.caption)
-                        .foregroundStyle(BacalahColor.textSecondary)
+                        .foregroundStyle(BacalahColor.textTertiary)
                         .multilineTextAlignment(.center)
-                        .lineLimit(3)
+                        .lineLimit(2)
                 }
             }
             .padding(20)
@@ -364,7 +375,7 @@ struct ReaderView: View {
             .background(BacalahColor.ink900, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle())
         .accessibilityLabel("Page \(index + 1) failed to load. Tap to retry")
     }
 
@@ -504,6 +515,17 @@ struct ReaderView: View {
         withAnimation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.spatial) {
             showPagePill = true
         }
+        pillScaleTask?.cancel()
+        if reduceMotion {
+            pillScaleUp = false
+        } else {
+            withAnimation(BacalahMotion.press) { pillScaleUp = true }
+            pillScaleTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(BacalahMotion.spatial) { pillScaleUp = false }
+            }
+        }
         pillTask?.cancel()
         pillTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_400_000_000)
@@ -523,9 +545,9 @@ struct ReaderView: View {
     }
 
     private var modeIcon: String {
-        if model.direction == ReadingDirection.rightToLeft { return "arrow.left" }
-        if model.direction == ReadingDirection.leftToRight { return "arrow.right" }
-        return "arrow.up.arrow.down"
+        if model.direction == ReadingDirection.rightToLeft { return "arrow.left.arrow.right" }
+        if model.direction == ReadingDirection.leftToRight { return "book" }
+        return "rectangle.grid.1x2"
     }
 
     private var readerChapterLabel: String {
@@ -541,8 +563,7 @@ struct ReaderView: View {
     }
 
     private var pageIndicatorText: String {
-        if model.currentPage >= model.pageCount { return "End" }
-        return "\(min(model.currentPage + 1, max(model.pageCount, 1))) / \(model.pageCount)"
+        "\(min(model.currentPage + 1, max(model.pageCount, 1))) / \(max(model.pageCount, 1))"
     }
 
     @ViewBuilder
@@ -564,8 +585,8 @@ struct ReaderView: View {
     }
 
     private var topChromeBar: some View {
-        GlassSurface(cornerRadius: 20) {
-            HStack(spacing: 10) {
+        GlassSurface(cornerRadius: 24) {
+            HStack(spacing: 12) {
                 Button {
                     model.saveProgress(model.currentPage)
                     onClose()
@@ -576,48 +597,50 @@ struct ReaderView: View {
                         .frame(width: 48, height: 48)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleStyle())
                 .accessibilityLabel("Back")
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(readerChapterLabel)
                         .font(BacalahFont.label)
-                        .foregroundStyle(BacalahColor.ember)
+                        .foregroundStyle(BacalahColor.textSecondary)
                         .lineLimit(1)
                     if let title = model.chapter?.title, !title.isEmpty {
                         Text(title)
-                            .font(BacalahFont.caption)
-                            .foregroundStyle(BacalahColor.textSecondary)
+                            .font(BacalahFont.body)
+                            .foregroundStyle(BacalahColor.textPrimary)
                             .lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                Spacer(minLength: 8)
                 modeButton
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
     }
 
     private var bottomChromeBar: some View {
-        GlassSurface(cornerRadius: 22) {
-            HStack(spacing: 12) {
+        GlassSurface(cornerRadius: 24) {
+            HStack(spacing: 8) {
+                Text(pageIndicatorText)
+                    .font(BacalahFont.label)
+                    .foregroundStyle(BacalahColor.textPrimary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .frame(minWidth: 52, alignment: .leading)
+
                 Slider(value: sliderBinding, in: 0...Double(max(model.pageCount - 1, 1)), step: 1)
-                    .tint(BacalahColor.ember)
+                    .tint(BacalahColor.emberBright)
                     .accessibilityLabel("Page position")
                     .accessibilityValue("\(min(model.currentPage + 1, max(model.pageCount, 1))) of \(model.pageCount)")
 
-                Text(pageIndicatorText)
-                    .font(BacalahFont.caption)
-                    .foregroundStyle(BacalahColor.textPrimary)
-                    .lineLimit(1)
-                    .fixedSize()
-
                 modeButton
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
         }
     }
 
@@ -642,7 +665,7 @@ struct ReaderView: View {
                 .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle())
         .accessibilityLabel("Reading mode: \(modeLabel)")
     }
 
@@ -650,14 +673,17 @@ struct ReaderView: View {
         VStack {
             Spacer(minLength: 0)
             if showPagePill && model.phase == .ready {
-                GlassSurface(cornerRadius: 16) {
-                    Text("\(min(model.currentPage + 1, max(model.pageCount, 1))) / \(model.pageCount)")
-                        .font(BacalahFont.label)
+                GlassSurface(cornerRadius: 20) {
+                    Text(pageIndicatorText)
+                        .font(BacalahFont.caption)
                         .foregroundStyle(BacalahColor.textPrimary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .padding(.horizontal, 16)
+                        .frame(height: 40)
                 }
-                .padding(.bottom, model.chromeVisible ? 104 : 28)
+                .scaleEffect(reduceMotion ? 1 : (pillScaleUp ? 1.08 : 1))
+                .padding(.bottom, model.chromeVisible ? 108 : 28)
                 .transition(.opacity)
             }
         }
@@ -673,10 +699,10 @@ struct ReaderView: View {
                 .foregroundStyle(BacalahColor.textPrimary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.vertical, 12)
                 .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(BacalahColor.ink900.opacity(0.88))
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(BacalahColor.ink900)
                 )
                 .padding(.horizontal, 24)
                 .padding(.top, 72)
@@ -724,7 +750,7 @@ struct ReaderView: View {
                     if let error = model.nextChapterError {
                         Text(error)
                             .font(BacalahFont.caption)
-                            .foregroundStyle(BacalahColor.emberBright)
+                            .foregroundStyle(BacalahColor.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 

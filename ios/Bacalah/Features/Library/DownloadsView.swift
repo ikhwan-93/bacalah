@@ -32,43 +32,48 @@ struct DownloadsListView: View {
     var showsBackToLibrary: Bool = false
 
     var body: some View {
-        List {
+        VStack(spacing: 0) {
             if showsBackToLibrary {
                 backToLibraryRow
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 8)
             }
 
-            if !model.loadedDownloads {
-                ForEach(0..<4, id: \.self) { _ in
-                    skeletonRow
-                }
-            } else if model.rows.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "arrow.down.circle")
-                        .font(.system(size: 40, weight: .regular))
-                        .foregroundStyle(BacalahColor.textSecondary)
-                        .accessibilityHidden(true)
-                    EmptyStateView(title: "No downloads yet")
-                }
-                .padding(.vertical, 48)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets())
-            } else {
-                ForEach(model.rows) { row in
-                    DownloadRowCard(row: row, model: model)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            swipeActions(for: row)
-                        }
+            List {
+                if !model.loadedDownloads {
+                    ForEach(0..<4, id: \.self) { _ in
+                        skeletonRow
+                    }
+                } else if model.rows.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 40, weight: .regular))
+                            .foregroundStyle(BacalahColor.textSecondary)
+                            .accessibilityHidden(true)
+                        EmptyStateView(title: "No downloads yet")
+                    }
+                    .padding(.vertical, 48)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets())
+                } else {
+                    ForEach(model.rows) { row in
+                        DownloadRowCard(row: row, model: model)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                swipeActions(for: row)
+                            }
+                    }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .scrollIndicators(.hidden)
+            .padding(.top, showsBackToLibrary ? 0 : -8)
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .scrollIndicators(.hidden)
-        .padding(.top, showsBackToLibrary ? 0 : -8)
     }
 
     private var backToLibraryRow: some View {
@@ -79,8 +84,9 @@ struct DownloadsListView: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(BacalahColor.textPrimary)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 48, height: 48)
                     .background(BacalahColor.ink900, in: Circle())
+                    .contentShape(Circle())
             }
             .buttonStyle(PressScaleStyle())
             .accessibilityLabel("Back to library")
@@ -91,10 +97,6 @@ struct DownloadsListView: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
         }
-        .padding(.bottom, 8)
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
-        .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
     }
 
     private var skeletonRow: some View {
@@ -136,10 +138,10 @@ struct DownloadsListView: View {
             Button { model.cancel(chapterId: chapterId) } label: { Label("Cancel", systemImage: "xmark") }
                 .tint(BacalahColor.textSecondary)
         } else if state == DownloadState.completed {
-            Button(role: .destructive) { model.cancel(chapterId: chapterId) } label: {
+            Button { model.cancel(chapterId: chapterId) } label: {
                 Label("Delete download", systemImage: "trash")
             }
-            .tint(BacalahColor.emberDeep)
+            .tint(BacalahColor.textSecondary)
         }
     }
 }
@@ -167,24 +169,25 @@ private struct DownloadRowCard: View {
                 .frame(width: 56, height: 80)
             VStack(alignment: .leading, spacing: 4) {
                 Text(row.title)
-                    .font(BacalahFont.body.weight(.semibold))
+                    .font(BacalahFont.headline)
                     .foregroundStyle(BacalahColor.textPrimary)
-                    .lineLimit(2)
+                    .lineLimit(1)
                     .multilineTextAlignment(.leading)
                 Text(row.chapterHeading)
                     .font(BacalahFont.caption)
                     .foregroundStyle(BacalahColor.textSecondary)
-                    .lineLimit(2)
+                    .lineLimit(1)
                     .multilineTextAlignment(.leading)
 
                 if showsProgress {
                     ProgressView(value: Double(pagesDone), total: Double(max(pagesTotal, 1)))
                         .progressViewStyle(.linear)
-                        .tint(BacalahColor.ember)
+                        .tint(BacalahColor.emberBright)
                         .padding(.top, 4)
                     Text("\(pagesDone) / \(pagesTotal)")
                         .font(BacalahFont.caption)
                         .foregroundStyle(BacalahColor.textSecondary)
+                        .monospacedDigit()
                 }
 
                 HStack(alignment: .center, spacing: 8) {
@@ -192,6 +195,7 @@ private struct DownloadRowCard: View {
                     Spacer(minLength: 4)
                     actionButtons
                 }
+                .frame(minHeight: 36)
             }
         }
         .padding(12)
@@ -207,13 +211,16 @@ private struct DownloadRowCard: View {
                 Text("Failed · Retry")
                     .font(BacalahFont.caption)
                     .foregroundStyle(BacalahColor.ember)
-                    .frame(minHeight: 48)
+                    .lineLimit(1)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PressScaleStyle())
         } else {
             Text(stateText)
                 .font(BacalahFont.caption)
                 .foregroundStyle(BacalahColor.textSecondary)
+                .lineLimit(1)
         }
     }
 
@@ -228,15 +235,15 @@ private struct DownloadRowCard: View {
     @ViewBuilder
     private var actionButtons: some View {
         if isActive {
-            textButton("Pause", tint: BacalahColor.ember) { model.pause(chapterId: row.download.chapterId) }
+            textButton("Pause", tint: BacalahColor.textPrimary) { model.pause(chapterId: row.download.chapterId) }
             textButton("Cancel", tint: BacalahColor.textSecondary) { model.cancel(chapterId: row.download.chapterId) }
         } else if state == DownloadState.paused {
-            textButton("Resume", tint: BacalahColor.ember) { model.resume(chapterId: row.download.chapterId) }
+            textButton("Resume", tint: BacalahColor.textPrimary) { model.resume(chapterId: row.download.chapterId) }
             textButton("Cancel", tint: BacalahColor.textSecondary) { model.cancel(chapterId: row.download.chapterId) }
         } else if state == DownloadState.failed {
-            textButton("Delete", tint: BacalahColor.textSecondary) { model.cancel(chapterId: row.download.chapterId) }
+            textButton("Cancel", tint: BacalahColor.textSecondary) { model.cancel(chapterId: row.download.chapterId) }
         } else if state == DownloadState.completed {
-            textButton("Delete download", tint: BacalahColor.ember) { model.cancel(chapterId: row.download.chapterId) }
+            textButton("Delete download", tint: BacalahColor.textSecondary) { model.cancel(chapterId: row.download.chapterId) }
         }
     }
 
@@ -246,7 +253,7 @@ private struct DownloadRowCard: View {
                 .font(BacalahFont.label)
                 .foregroundStyle(tint)
                 .lineLimit(1)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 8)
                 .frame(minHeight: 48)
                 .contentShape(Rectangle())
         }

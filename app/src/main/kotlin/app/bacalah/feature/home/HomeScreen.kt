@@ -59,6 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -202,6 +204,14 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp),
+                        )
+                    }
+                    state.popular.isEmpty() -> {
+                        Text(
+                            text = "Nothing trending right now",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = BacalahColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 20.dp),
                         )
                     }
                     else -> {
@@ -370,7 +380,6 @@ private fun ContinueReadingCard(
         modifier = Modifier
             .width(128.dp)
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-            .clip(RoundedCornerShape(16.dp))
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
@@ -389,8 +398,9 @@ private fun ContinueReadingCard(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = item.manga.title,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
+            style = MaterialTheme.typography.bodyMedium,
             color = BacalahColors.TextPrimary,
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -407,6 +417,9 @@ private fun ContinueReadingCard(
     if (showRemoveDialog) {
         AlertDialog(
             onDismissRequest = { showRemoveDialog = false },
+            containerColor = BacalahColors.Ink900,
+            titleContentColor = BacalahColors.TextPrimary,
+            textContentColor = BacalahColors.TextSecondary,
             title = {
                 Text(
                     text = "Remove from history?",
@@ -415,7 +428,7 @@ private fun ContinueReadingCard(
             },
             text = {
                 Text(
-                    text = "Remove ${item.manga.title} from Continue reading?",
+                    text = item.manga.title,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -518,8 +531,8 @@ private fun TrendingCarousel(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
                                 0.16f to BacalahColors.Ink950.copy(alpha = 0.72f),
-                                0.4f to BacalahColors.Ink950.copy(alpha = 0.94f),
-                                1.0f to BacalahColors.Ink950,
+                                0.4f to BacalahColors.Ink950.copy(alpha = 0.88f),
+                                1.0f to BacalahColors.Ink950.copy(alpha = 0.92f),
                             ),
                         ),
                 )
@@ -532,7 +545,20 @@ private fun TrendingCarousel(
             }
         }
 
-        if (popular.size > 1) {
+        if (popular.size > 7) {
+            Text(
+                text = "${pagerState.currentPage + 1} / ${popular.size}",
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = BacalahColors.TextSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .semantics {
+                        contentDescription = "Page ${pagerState.currentPage + 1} of ${popular.size}"
+                    },
+            )
+        } else if (popular.size > 1) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

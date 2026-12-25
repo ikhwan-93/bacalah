@@ -32,10 +32,19 @@ interface MangaDexApi {
 
     suspend fun latestUpdates(policy: ContentPolicy, offset: Int, limit: Int): MangaPage
 
+    /**
+     * Fetches chapters by exact [chapterIds], regardless of their translation language and of any content rating.
+     * [language] is kept for source compatibility and is not sent as a `translatedLanguage[]` filter: these ids are
+     * the global newest uploads, which are often not in the reader's language.
+     */
     suspend fun latestChapters(chapterIds: List<ChapterId>, language: String, limit: Int): List<Chapter>
 
     suspend fun search(filters: MangaSearchFilters, policy: ContentPolicy, offset: Int, limit: Int): MangaPage
 
+    /**
+     * Fetches manga by explicit [ids] across all four content ratings, so opening a title that is already on screen
+     * never fails just because adult content was toggled off. [language] localises titles.
+     */
     suspend fun manga(ids: List<MangaId>, language: String): List<Manga>
 
     suspend fun statistics(ids: List<MangaId>): Map<MangaId, MangaStatistics>

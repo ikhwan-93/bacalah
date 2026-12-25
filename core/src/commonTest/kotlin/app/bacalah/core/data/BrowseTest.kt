@@ -165,6 +165,22 @@ class BrowseTest {
         )
     }
 
+    @Test fun latest_updates_uses_chapters_returned_in_another_language() = runTest {
+        val fake = FakeMangaDexApi()
+        fake.latestUpdatesResults += MangaPage(listOf(manga("a"), manga("b")), 0, 2)
+        fake.latestChaptersResults += listOf(
+            chapter("latest-a", "a", "12", "2025-02-10T00:00:00Z").copy(language = "ko"),
+            chapter("latest-b", "b", null, "2025-02-11T00:00:00Z").copy(language = "ja"),
+        )
+
+        val page = HomeRepository(fake, testSettings()).latestUpdates()
+
+        assertEquals("12", page.items[0].chapterNumber)
+        assertEquals(Instant.parse("2025-02-10T00:00:00Z"), page.items[0].chapterPublishAt)
+        assertNull(page.items[1].chapterNumber)
+        assertEquals(Instant.parse("2025-02-11T00:00:00Z"), page.items[1].chapterPublishAt)
+    }
+
     @Test fun latest_update_lookup_failure_falls_back_without_failing_the_page() = runTest {
         val fake = FakeMangaDexApi()
         fake.latestUpdatesResults += MangaPage(listOf(manga("a")), 0, 1)

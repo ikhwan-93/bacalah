@@ -113,6 +113,7 @@ final class ReaderModel {
     }
 
     func stop() {
+        guard !stopped else { return }
         saveProgress(currentPage)
         stopped = true
         chapterGen += 1
@@ -251,7 +252,9 @@ final class ReaderModel {
             if Task.isCancelled || self.stopped { return }
 
             let pathString = (res?.value as String?)
-            let decoded = pathString.flatMap { path in autoreleasepool { UIImage(contentsOfFile: path) } }
+            let decoded: UIImage? = await Task.detached(priority: .userInitiated) {
+                pathString.flatMap { path in autoreleasepool { UIImage(contentsOfFile: path) } }
+            }.value
             if let image = decoded {
                 self.pageImages[index] = image
                 self.failedPages.remove(index)
@@ -314,6 +317,19 @@ final class ReaderModel {
         Task {
             try? await s.recordProgress(index: Int32(recorded))
         }
+    }
+
+    /// Awaits the write of the current page to progress and history (for callers that can await before closing).
+    func flushProgress() async {
+        let snapshotSession = session
+        let snapshotCount = pageCount
+        await persistProgress(currentPage, from: snapshotSession, count: snapshotCount)
+    }
+
+    private func persistProgress(_ page: Int, from targetSession: IosReaderSession?, count targetCount: Int) async {
+        guard targetCount > 0, let s = targetSession else { return }
+        let recorded = max(0, min(page, targetCount - 1))
+        try? await s.recordProgress(index: Int32(recorded))
     }
 
     // MARK: - Chrome & zoom
@@ -391,6 +407,15 @@ final class ReaderModel {
         guard let next = nextChapter, phase == .ready, !isSwappingChapter else { return }
         isSwappingChapter = true
         nextChapterError = nil
+
+        // Persist the outgoing chapter's page BEFORE opening the next chapter (which records page-0 history for it),
+        // so history and timestamps never write the old chapter after the new one. Snapshot session/count in case
+        // state changes; on failure the current chapter stays open with its saved page intact.
+        let outgoingSession = session
+        let outgoingCount = pageCount
+        let outgoingPage = currentPage
+        await persistProgress(outgoingPage, from: outgoingSession, count: outgoingCount)
+
         let openRes = try? await api.openChapter(mangaId: mangaId, chapterId: next.id)
         isSwappingChapter = false
         guard !Task.isCancelled else { return }
@@ -400,7 +425,6 @@ final class ReaderModel {
             return
         }
 
-        saveProgress(currentPage)
         chapterGen += 1
         chromeTask?.cancel()
         toastTask?.cancel()
@@ -410,7 +434,7 @@ final class ReaderModel {
         chapter = s.chapter
         chapterId = next.id
         initialPage = 0
-        pageCount = max(Int(s.pageCount), 1)
+        let count = Int(s.pageCount)
         currentPage = 0
         pageImages = [:]
         failedPages = []
@@ -428,13 +452,20 @@ final class ReaderModel {
         savedProgress = nil
         subscribeProgress(chapterId: next.id)
 
+        guard count > 0 else {
+            // A chapter whose server reports zero pages shows the unavailable screen, never the pager.
+            pageCount = 0
+            phase = .unavailable
+            return
+        }
+
+        pageCount = count
+        phase = .ready
         startPageToken += 1
         loadNeighbourhood(around: 0)
-        saveProgress(0)
+        // openChapter already recorded page 0 in history; re-saving progress(0) could falsely complete a 1-page chapter.
         presentChapterToast()
-        Task { [weak self] in
-            await self?.refreshNextChapter()
-        }
+        await refreshNextChapter()
     }
 
     // MARK: - Private helpers

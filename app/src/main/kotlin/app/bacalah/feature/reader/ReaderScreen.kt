@@ -1,8 +1,11 @@
 package app.bacalah.feature.reader
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -19,6 +22,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -82,7 +86,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -90,6 +96,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -163,8 +170,8 @@ fun ReaderScreen(
     val context = LocalContext.current
     val reducedMotion = LocalReducedMotion.current
 
-    // Sticky immersive mode: hide system bars while reading and restore them on exit.
-    val activity = context as? Activity
+    // Sticky immersive mode: hide system bars while reading and restore them on exit; keep screen awake.
+    val activity = remember(context) { context.findHostActivity() }
     val view = LocalView.current
     DisposableEffect(activity, view) {
         val window = activity?.window
@@ -173,7 +180,9 @@ fun ReaderScreen(
             c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             c.hide(WindowInsetsCompat.Type.systemBars())
         }
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
@@ -204,7 +213,7 @@ fun ReaderScreen(
             state.loading -> ChapterLoadingContent()
 
             state.error != null && state.pageCount == 0 -> MessageContent(
-                title = null,
+                title = "Couldn’t open chapter",
                 message = state.error.orEmpty(),
                 primaryLabel = "Retry",
                 onPrimary = { model.retry() },
@@ -217,7 +226,7 @@ fun ReaderScreen(
                 val titleText = if (state.chapterUnavailable) {
                     "Chapter unavailable"
                 } else {
-                    readerChapterLabel(state.chapter)
+                    "Read on MangaDex"
                 }
                 val explanation = when {
                     state.chapterUnavailable && state.externalUrl == null ->
@@ -541,6 +550,8 @@ private fun ReaderContent(
                             EndCardPage(
                                 chapter = paneChapter,
                                 nextChapter = paneNextChapter,
+                                nextChapterLookupFailed = state.nextChapterLookupFailed,
+                                onRetryNextChapter = { model.retryNextChapterLookup() },
                                 onNextChapter = { model.nextChapter() },
                                 onBackToDetails = {
                                     model.saveProgress(model.state.value.currentPage)
@@ -663,15 +674,20 @@ private fun ZoomablePageSlot(
         modifier = modifier
             .background(BacalahColors.Ink950)
             .onSizeChanged { boxWidth = it.width.toFloat() }
-            .pointerInput(Unit) {
+            .pointerInput(direction) {
                 // Consume gestures only for multi-touch pinch or while already zoomed, so single-finger
-                // drags at 1x fall through to the pager's page-turn swipe.
+                // drags at 1x fall through to the pager's page-turn swipe. A fling at the horizontal pan
+                // edge turns the page in the same direction as tap zones / pager for RTL and LTR.
                 awaitEachGesture {
+                    val velocityTracker = VelocityTracker()
                     awaitFirstDown(requireUnconsumed = false)
                     var event = awaitPointerEvent(PointerEventPass.Main)
                     while (event.changes.any { it.pressed }) {
                         val pressedCount = event.changes.count { it.pressed }
                         if (pressedCount >= 2 || scale.value > 1.01f) {
+                            event.changes.filter { it.pressed }.forEach { change ->
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            }
                             val zoom = event.calculateZoom()
                             val pan = event.calculatePan()
                             val nextScale = (scale.value * zoom).coerceIn(1f, 4f)
@@ -697,6 +713,20 @@ private fun ZoomablePageSlot(
                     if (scale.value <= 1.01f) {
                         offset = Offset.Zero
                         onZoomChange(false)
+                    } else {
+                        val maxX = size.width * (scale.value - 1f) / 2f
+                        val turn = shouldTurnPageOnFling(
+                            velocityX = velocityTracker.calculateVelocity().x,
+                            offsetX = offset.x,
+                            maxOffsetX = maxX,
+                            direction = direction,
+                        )
+                        if (turn != null) {
+                            offset = Offset.Zero
+                            scope.launch { scale.snapTo(1f) }
+                            onZoomChange(false)
+                            currentTap(turn)
+                        }
                     }
                 }
             }
@@ -753,8 +783,8 @@ private fun ZoomablePageSlot(
                     ) {
                         Text(
                             text = "Tap to retry",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = BacalahColors.Ember,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = BacalahColors.TextPrimary,
                         )
                     }
                 }
@@ -817,6 +847,8 @@ private fun VerticalPages(
             EndCardPage(
                 chapter = chapter,
                 nextChapter = state.nextChapter,
+                nextChapterLookupFailed = state.nextChapterLookupFailed,
+                onRetryNextChapter = { model.retryNextChapterLookup() },
                 onNextChapter = { model.nextChapter() },
                 onBackToDetails = {
                     model.saveProgress(model.state.value.currentPage)
@@ -917,6 +949,8 @@ private fun VerticalPageItem(
 private fun EndCardPage(
     chapter: Chapter,
     nextChapter: Chapter?,
+    nextChapterLookupFailed: Boolean,
+    onRetryNextChapter: () -> Unit,
     onNextChapter: () -> Unit,
     onBackToDetails: () -> Unit,
     reducedMotion: Boolean,
@@ -985,10 +1019,29 @@ private fun EndCardPage(
                         }
                     } else {
                         Text(
-                            text = "You're up to date",
+                            text = if (nextChapterLookupFailed) {
+                                "Couldn't check for next chapter"
+                            } else {
+                                "You're up to date"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = BacalahColors.TextSecondary,
                         )
+                        if (nextChapterLookupFailed) {
+                            Button(
+                                onClick = onRetryNextChapter,
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BacalahColors.Ember,
+                                    contentColor = BacalahColors.OnEmber,
+                                ),
+                            ) {
+                                Text(text = "Try again", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
                         Button(
                             onClick = onBackToDetails,
                             shape = CircleShape,
@@ -1083,7 +1136,7 @@ private fun ChapterTitleToast(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(top = 84.dp, start = 20.dp, end = 20.dp),
+            .padding(top = 72.dp, start = 20.dp, end = 20.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
         AnimatedVisibility(
@@ -1094,14 +1147,14 @@ private fun ChapterTitleToast(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
-                    .background(BacalahColors.Ink900.copy(alpha = 0.92f))
+                    .background(BacalahColors.Ink900)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text(
                     text = Labels.chapterHeading(chapter.volume, chapter.number, chapter.title),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = BacalahColors.TextPrimary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                 )
@@ -1110,6 +1163,7 @@ private fun ChapterTitleToast(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ReaderChrome(
     state: ReaderUiState,
@@ -1159,7 +1213,7 @@ private fun ReaderChrome(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
@@ -1177,14 +1231,14 @@ private fun ReaderChrome(
                         Text(
                             text = readerChapterLabel(chapter),
                             style = MaterialTheme.typography.labelLarge,
-                            color = BacalahColors.Ember,
+                            color = BacalahColors.TextSecondary,
                         )
                         if (!chapter?.title.isNullOrBlank()) {
                             Text(
                                 text = chapter.title.orEmpty(),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = BacalahColors.TextPrimary,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -1207,14 +1261,13 @@ private fun ReaderChrome(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 shape = RoundedCornerShape(24.dp),
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(horizontal = 12.dp),
                 ) {
                     var dragValue by remember(state.chapter?.id) { mutableStateOf<Float?>(null) }
                     val shownPage = dragValue?.roundToInt()
@@ -1224,7 +1277,7 @@ private fun ReaderChrome(
                     ) {
                         Text(
                             text = "$shownPage / $pageCount",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             color = BacalahColors.TextPrimary,
                             maxLines = 1,
                             modifier = Modifier
@@ -1244,13 +1297,45 @@ private fun ReaderChrome(
                                 if (target != null) onSliderChange(target.toFloat())
                             },
                             valueRange = 0f..(pageCount - 1).coerceAtLeast(1).toFloat(),
-                            colors = SliderDefaults.colors(
-                                thumbColor = BacalahColors.Ember,
-                                activeTrackColor = BacalahColors.Ember,
-                                inactiveTrackColor = BacalahColors.Ink800,
-                                activeTickColor = Color.Transparent,
-                                inactiveTickColor = Color.Transparent,
-                            ),
+                            thumb = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(BacalahColors.Ember),
+                                )
+                            },
+                            track = { sliderState ->
+                                val rangeStart = sliderState.valueRange.start
+                                val rangeEnd = sliderState.valueRange.endInclusive
+                                val fraction = if (rangeEnd > rangeStart) {
+                                    ((sliderState.value - rangeStart) / (rangeEnd - rangeStart)).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                                Canvas(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp),
+                                ) {
+                                    val barHeight = size.height
+                                    val radius = CornerRadius(barHeight / 2f, barHeight / 2f)
+                                    drawRoundRect(
+                                        color = BacalahColors.Ink800,
+                                        size = size,
+                                        cornerRadius = radius,
+                                    )
+                                    val activeWidth = size.width * fraction
+                                    if (activeWidth > 0f) {
+                                        drawRoundRect(
+                                            color = BacalahColors.EmberBright,
+                                            topLeft = Offset.Zero,
+                                            size = Size(activeWidth, barHeight),
+                                            cornerRadius = radius,
+                                        )
+                                    }
+                                }
+                            },
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -1275,10 +1360,15 @@ private fun ReadingModeButton(
         ReadingDirection.LEFT_TO_RIGHT -> Icons.AutoMirrored.Rounded.MenuBook
         ReadingDirection.VERTICAL -> Icons.Rounded.ViewDay
     }
+    val directionLabel = when (direction) {
+        ReadingDirection.RIGHT_TO_LEFT -> "Right to left"
+        ReadingDirection.LEFT_TO_RIGHT -> "Left to right"
+        ReadingDirection.VERTICAL -> "Vertical"
+    }
     IconButton(onClick = onClick) {
         Icon(
             imageVector = icon,
-            contentDescription = "Change reading mode",
+            contentDescription = "Reading mode: $directionLabel",
             tint = BacalahColors.TextPrimary,
         )
     }
@@ -1288,4 +1378,13 @@ private fun readerChapterLabel(chapter: Chapter?): String {
     val number = chapter?.number?.takeIf { it.isNotBlank() } ?: return "Oneshot"
     val volume = chapter.volume?.takeIf { it.isNotBlank() }
     return listOfNotNull(volume?.let { "Vol. $it" }, "Ch. $number").joinToString(" ")
+}
+
+private fun Context.findHostActivity(): Activity? {
+    var current: Context? = this
+    while (current != null) {
+        if (current is Activity) return current
+        current = (current as? ContextWrapper)?.baseContext
+    }
+    return null
 }

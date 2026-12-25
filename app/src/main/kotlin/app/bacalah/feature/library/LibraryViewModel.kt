@@ -38,12 +38,15 @@ data class LibraryUiState(
 
 /** Summary on the "Downloads" row above the grid. */
 fun downloadSummary(downloads: List<Download>): String {
-    if (downloads.isEmpty()) return "No downloads yet"
     val downloading = downloads.count {
         it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING
     }
     val saved = downloads.count { it.state == DownloadState.COMPLETED }
-    return "$downloading downloading · $saved saved"
+    return when {
+        downloading == 0 && saved == 0 -> "No downloads yet"
+        downloading == 0 -> "$saved saved"
+        else -> "$downloading downloading · $saved saved"
+    }
 }
 
 class LibraryViewModel(

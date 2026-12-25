@@ -1,7 +1,11 @@
 package app.bacalah.core.model
 
+import app.bacalah.core.model.Chapter
+import app.bacalah.core.model.ChapterId
+import app.bacalah.core.model.ChapterPage
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.time.Instant
 
@@ -16,6 +20,28 @@ class MangaTest {
         assertNull(manga(coverFileName = null).coverUrl)
         assertNull(manga(coverFileName = null).coverUrl(512))
     }
+
+    @Test fun has_more_stops_at_ten_thousand_cap_even_when_total_is_larger() {
+        assertEquals(true, MangaPage(List(50) { manga("a.png") }, offset = 9_900, total = 12_000).hasMore)
+        assertEquals(false, MangaPage(List(100) { manga("a.png") }, offset = 9_900, total = 12_000).hasMore)
+        assertEquals(false, MangaPage(List(20) { manga("a.png") }, offset = 10_000, total = 12_000).hasMore)
+        assertEquals(true, ChapterPage(List(50) { chapter("c") }, offset = 9_900, total = 12_000).hasMore)
+        assertEquals(false, ChapterPage(List(100) { chapter("c") }, offset = 9_900, total = 12_000).hasMore)
+    }
+
+    private fun chapter(id: String) = Chapter(
+        id = ChapterId(id),
+        mangaId = MangaId("manga-1"),
+        volume = null,
+        number = "1",
+        title = null,
+        language = "en",
+        pages = 10,
+        publishAt = Instant.parse("2025-02-16T14:35:54Z"),
+        externalUrl = null,
+        unavailable = false,
+        groups = emptyList(),
+    )
 
     private fun manga(coverFileName: String?) = Manga(
         id = MangaId("manga-1"), title = "Title", altTitles = emptyList(), description = null,

@@ -40,14 +40,17 @@ data class Manga(
     fun coverUrl(size: Int): String? = coverFileName?.let { "https://uploads.mangadex.org/covers/${id.value}/$it.$size.jpg" }
 }
 
+/** MangaDex rejects offsets at or above 10,000, so `hasMore` stops there even when [MangaPage.total] is larger. */
+private const val MAX_PAGE_OFFSET = 10_000
+
 data class MangaPage(val items: List<Manga>, val offset: Int, val total: Int) {
     val hasMore: Boolean
-        get() = offset + items.size < total
+        get() = offset + items.size < total && offset + items.size < MAX_PAGE_OFFSET
 }
 
 data class ChapterPage(val items: List<Chapter>, val offset: Int, val total: Int) {
     val hasMore: Boolean
-        get() = offset + items.size < total
+        get() = offset + items.size < total && offset + items.size < MAX_PAGE_OFFSET
 }
 
 /** [votes] is the sum of the rating distribution; it is null when MangaDex did not send a distribution. */

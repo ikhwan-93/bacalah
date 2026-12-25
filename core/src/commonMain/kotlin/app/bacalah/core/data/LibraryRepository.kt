@@ -15,7 +15,9 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 data class LibraryEntry(
     val manga: Manga,
@@ -37,18 +39,20 @@ class LibraryRepository(
             .asFlow()
             .mapToList(Dispatchers.Default)
             .map { rows -> rows.map { it.toEntry() } }
+            .flowOn(Dispatchers.Default)
 
     fun contains(mangaId: MangaId): Flow<Boolean> =
         db.libraryQueries.selectLibraryEntry(mangaId.value)
             .asFlow()
             .mapToOneOrNull(Dispatchers.Default)
             .map { it != null }
+            .flowOn(Dispatchers.Default)
 
     /**
      * Saves [manga] with status [ReadingStatus.READING] when it is not in the library yet. An existing row keeps
      * its stored reading direction and added time, and an existing library entry keeps its status and change time.
      */
-    suspend fun add(manga: Manga) {
+    suspend fun add(manga: Manga) = withContext(Dispatchers.Default) {
         val timestamp = now()
         db.transaction {
             db.mangaQueries.insertMangaIfAbsent(
@@ -76,12 +80,12 @@ class LibraryRepository(
     }
 
     /** Takes the manga out of the library, leaving its stored details, reading progress and history in place. */
-    suspend fun remove(mangaId: MangaId) {
+    suspend fun remove(mangaId: MangaId) = withContext(Dispatchers.Default) {
         db.libraryQueries.deleteLibraryEntry(mangaId.value)
     }
 
     /** Changes the status of a manga that is in the library and stamps it with the current time. */
-    suspend fun setStatus(mangaId: MangaId, status: ReadingStatus) {
+    suspend fun setStatus(mangaId: MangaId, status: ReadingStatus) = withContext(Dispatchers.Default) {
         db.libraryQueries.updateLibraryStatus(
             status = status.name,
             updatedAt = now(),
@@ -93,7 +97,7 @@ class LibraryRepository(
      * Marks each of [chapterIds] as read or unread for [mangaId]. An existing progress row keeps its page; a new row
      * starts at page 0. Marking unread only clears the completed flag and keeps the page.
      */
-    suspend fun setChaptersRead(mangaId: MangaId, chapterIds: List<ChapterId>, read: Boolean) {
+    suspend fun setChaptersRead(mangaId: MangaId, chapterIds: List<ChapterId>, read: Boolean) = withContext(Dispatchers.Default) {
         val timestamp = now()
         db.transaction {
             chapterIds.forEach { chapterId ->

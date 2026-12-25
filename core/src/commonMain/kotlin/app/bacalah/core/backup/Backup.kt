@@ -52,7 +52,9 @@ data class HistoryRecord(
 
 /**
  * The user's five settings. [readingDirection] is the stored name and may be null or unknown, in which case the
- * local direction is left alone; [preferredGroups] are the stored group ids in their saved order.
+ * local direction is left alone; [preferredGroups] are the stored group ids in their saved order, and
+ * [preferredGroupNames] maps group id to display name so names survive a round-trip. [preferredGroupNames] has a
+ * default so backups written before it was added still decode, and unknown keys are ignored on older builds.
  */
 @Serializable
 data class SettingsRecord(
@@ -61,6 +63,7 @@ data class SettingsRecord(
     val dataSaver: Boolean,
     val readingDirection: String?,
     val preferredGroups: List<String>,
+    val preferredGroupNames: Map<String, String> = emptyMap(),
 )
 
 /**

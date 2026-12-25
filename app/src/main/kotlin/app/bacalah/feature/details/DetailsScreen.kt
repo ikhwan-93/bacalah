@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Brush as BrushIcon
@@ -85,7 +86,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -165,7 +165,7 @@ fun DetailsScreen(
     val collapseFraction = (headerScrollPx.toFloat() / collapseThresholdPx).coerceIn(0f, 1f)
     val collapsed = headerScrollPx >= collapseThresholdPx
 
-    val manga = state.details?.manga
+    val displayManga = state.displayManga
     val stats = state.details?.statistics
     val coverTransitionKeyState = LocalCoverTransitionKey.current
     val sharedCoverModifier = with(LocalSharedTransitionScope.current) {
@@ -187,7 +187,7 @@ fun DetailsScreen(
                 -listState.firstVisibleItemScrollOffset * 0.5f
             }
             HeroBackdrop(
-                coverUrl = manga?.coverUrl(512),
+                coverUrl = displayManga?.coverUrl(512),
                 parallaxOffsetPx = parallaxPx,
                 alpha = 1f - collapseFraction,
                 modifier = Modifier
@@ -209,29 +209,38 @@ fun DetailsScreen(
                 item(key = "hero") {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         when {
-                            state.detailsLoading && manga == null -> DetailsHeaderSkeleton()
-                            manga == null && state.detailsError != null -> {
+                            displayManga == null && state.detailsLoading -> DetailsHeaderSkeleton()
+                            displayManga == null && state.detailsError != null -> {
                                 DetailsRetryPanel(
                                     message = state.detailsError.orEmpty(),
                                     onRetry = viewModel::retry,
                                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                                 )
                             }
-                            manga != null -> {
+                            displayManga != null -> {
+                                if (state.detailsError != null) {
+                                    ErrorStrip(
+                                        message = state.detailsError.orEmpty(),
+                                        onRetry = viewModel::retry,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                                    )
+                                }
                                 HeaderContent(
-                                    mangaTitle = manga.title,
-                                    authors = manga.authors,
-                                    artists = manga.artists,
-                                    statusLabel = manga.status.displayName(),
-                                    year = manga.year,
+                                    mangaTitle = displayManga.title,
+                                    authors = displayManga.authors,
+                                    artists = displayManga.artists,
+                                    statusLabel = displayManga.status.displayName(),
+                                    year = displayManga.year,
                                     score = stats?.average ?: stats?.rating,
-                                    tags = manga.tags
+                                    tags = displayManga.tags
                                         .filter { it.group == "genre" }
-                                        .let { genreTags -> if (genreTags.isNotEmpty()) genreTags else manga.tags }
+                                        .let { genreTags -> if (genreTags.isNotEmpty()) genreTags else displayManga.tags }
                                         .map { it.name }
                                         .distinct()
                                         .take(3),
-                                    coverUrl = manga.coverUrl(512),
+                                    coverUrl = displayManga.coverUrl(512),
                                     coverModifier = Modifier.then(sharedCoverModifier),
                                     rows = state.rows,
                                     chaptersLoading = state.chaptersUpdating,
@@ -256,7 +265,7 @@ fun DetailsScreen(
                     }
                 }
 
-                if (manga != null) {
+                if (displayManga != null) {
                     stickyHeader(key = "tabs") {
                         DetailsTabs(
                             selectedTab = selectedTab,
@@ -279,14 +288,14 @@ fun DetailsScreen(
 
                         if (state.chaptersUpdating && state.rows.isNotEmpty()) {
                             item(key = "chapters_updating") {
-                                UpdatingStrip(modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp))
+                                UpdatingStrip(modifier = Modifier.padding(bottom = 8.dp))
                             }
                         }
 
                         if (state.rows.isNotEmpty() && state.filteredRows.isEmpty() && state.chapterQuery.isNotBlank()) {
                             item(key = "chapters_no_match") {
                                 Text(
-                                    text = "No chapters match \"${state.chapterQuery.trim()}\".",
+                                    text = "No chapters match \"${state.chapterQuery.trim()}\"",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = BacalahColors.TextSecondary,
                                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
@@ -315,7 +324,7 @@ fun DetailsScreen(
                                 else -> {
                                     item(key = "chapters_empty") {
                                         Text(
-                                            text = "No chapters found yet.",
+                                            text = "No chapters for this language yet",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = BacalahColors.TextSecondary,
                                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
@@ -355,7 +364,7 @@ fun DetailsScreen(
                         }
                     } else {
                         detailsTabItems(
-                            manga = manga,
+                            manga = displayManga,
                             statsVotes = stats?.votes,
                             average = stats?.average,
                             bayesian = stats?.rating,
@@ -404,9 +413,9 @@ fun DetailsScreen(
                     contentDescription = "Back",
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 )
-                if (collapsed && manga != null) {
+                if (collapsed && displayManga != null) {
                     Text(
-                        text = manga.title,
+                        text = displayManga.title,
                         style = MaterialTheme.typography.titleMedium,
                         color = BacalahColors.TextPrimary,
                         maxLines = 1,
@@ -423,7 +432,7 @@ fun DetailsScreen(
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, "https://mangadex.org/title/${mangaId.value}")
-                            putExtra(Intent.EXTRA_SUBJECT, manga?.title ?: "MangaDex")
+                            putExtra(Intent.EXTRA_SUBJECT, displayManga?.title ?: "MangaDex")
                         }
                         runCatching { context.startActivity(Intent.createChooser(send, null)) }.getOrDefault(Unit)
                     },
@@ -435,7 +444,7 @@ fun DetailsScreen(
                     onClick = {
                         if (state.inLibrary) viewModel.openStatusSheet() else viewModel.addToLibrary()
                     },
-                    contentDescription = if (state.inLibrary) "In library" else "Add to Library",
+                    contentDescription = if (state.inLibrary) "Library status" else "Add to Library",
                     icon = if (state.inLibrary) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                     iconTint = if (state.inLibrary) BacalahColors.Ember else BacalahColors.TextPrimary,
                     modifier = Modifier.padding(start = 8.dp),
@@ -499,7 +508,7 @@ fun DetailsScreen(
             ) {
                 Text(
                     text = if (toDownload.isEmpty()) {
-                        "All readable chapters are already downloaded."
+                        "All readable chapters are already downloaded"
                     } else {
                         "Download ${toDownload.size} ${if (toDownload.size == 1) "chapter" else "chapters"}?"
                     },
@@ -701,7 +710,8 @@ private fun HeaderContent(
     val ctaLabel = when {
         initialLoading -> "Start reading"
         action is DetailsAction.Start -> "Start reading"
-        action is DetailsAction.Continue -> "Continue ${Labels.chapterShort(action.number)}"
+        action is DetailsAction.Continue ->
+            if (action.number.isNullOrBlank()) "Continue" else "Continue ${Labels.chapterShort(action.number)}"
         action is DetailsAction.ReadAgain -> "Read again"
         else -> "Unavailable"
     }
@@ -783,7 +793,8 @@ private fun HeaderContent(
                 onClick = { onPrimaryAction(action) },
                 enabled = action !is DetailsAction.Unavailable,
                 shape = CircleShape,
-                modifier = Modifier.weight(1.15f).heightIn(min = 48.dp),
+                modifier = Modifier.weight(1f).height(48.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isPrimary) BacalahColors.Ember else BacalahColors.Ink800,
                     contentColor = if (isPrimary) BacalahColors.OnEmber else BacalahColors.TextPrimary,
@@ -795,19 +806,19 @@ private fun HeaderContent(
                     text = ctaLabel,
                     style = MaterialTheme.typography.labelLarge,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            GlassSurface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(50)) {
+            GlassSurface(modifier = Modifier.weight(1f).height(48.dp), shape = CircleShape) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(50))
+                        .height(48.dp)
+                        .clip(CircleShape)
                         .clickable(onClick = onSecondaryClick)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
@@ -869,7 +880,7 @@ private fun DetailsTabs(
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (selectedTab == index) BacalahColors.Ember else BacalahColors.TextSecondary,
+                            color = if (selectedTab == index) BacalahColors.TextPrimary else BacalahColors.TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
@@ -878,19 +889,19 @@ private fun DetailsTabs(
                 }
             }
         }
+        val targetShift = if (selectedTab == 0) 0f else 1f
         val indicatorShift by animateFloatAsState(
-            targetValue = if (selectedTab == 0) 0f else 1f,
-            animationSpec = when {
-                reducedMotion -> tween(120)
-                else -> Motion.EffectsTween
-            },
+            targetValue = targetShift,
+            animationSpec = Motion.SpatialSpring,
             label = "detailsTabIndicator",
         )
         Box(modifier = Modifier.fillMaxWidth().height(2.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.5f)
-                    .graphicsLayer { translationX = size.width * indicatorShift },
+                    .graphicsLayer {
+                        translationX = size.width * (if (reducedMotion) targetShift else indicatorShift)
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -946,16 +957,20 @@ private fun ChapterSearchField(
 
 @Composable
 private fun UpdatingStrip(modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(BacalahColors.Ink900)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(BacalahColors.Ember))
-        Text(text = "Updating…", style = MaterialTheme.typography.bodySmall, color = BacalahColors.TextSecondary)
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(BacalahColors.Ember),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Updating…",
+            style = MaterialTheme.typography.bodySmall,
+            color = BacalahColors.TextSecondary,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
     }
 }
 
@@ -1011,7 +1026,7 @@ private fun ChapterListItem(
     } else {
         groupLabel
     }
-    val isRead = row.chapters.any { progressRead[it.id]?.completed == true }
+    val isRead = chosen?.let { progressRead[it.id]?.completed == true } ?: false
     val downloadStates = row.chapters.mapNotNull { downloads[it.id]?.state }
     val downloadIndicator = when {
         DownloadState.COMPLETED in downloadStates -> DownloadState.COMPLETED
@@ -1132,7 +1147,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailsTabItems(
             Text(
                 text = manga.description?.takeIf { it.isNotBlank() } ?: "No description available.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = BacalahColors.TextSecondary,
+                color = BacalahColors.TextPrimary,
                 maxLines = if (descriptionExpanded) Int.MAX_VALUE else 6,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1217,19 +1232,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailsTabItems(
                     icon = Icons.Rounded.CheckCircle,
                     onClick = { onMarkSeriesRead(!allChosenCompleted) },
                 )
+                TonalActionRow(
+                    label = "Open on MangaDex",
+                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    onClick = onOpenMangaDex,
+                )
             }
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "Open on MangaDex",
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = BacalahColors.Ember,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onOpenMangaDex)
-                    .padding(vertical = 12.dp),
-            )
         }
     }
 }
@@ -1284,8 +1292,8 @@ private fun RatingCard(
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 text = score?.let { Labels.decimal(it) } ?: "—",
-                style = MaterialTheme.typography.displayLarge,
-                color = BacalahColors.Ember,
+                style = MaterialTheme.typography.headlineSmall,
+                color = BacalahColors.TextPrimary,
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.padding(bottom = 4.dp)) {
@@ -1303,7 +1311,7 @@ private fun RatingCard(
         val barAreaHeight = 72.dp
         Row(
             modifier = Modifier.fillMaxWidth().height(barAreaHeight),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             for (star in 1..10) {
@@ -1315,7 +1323,7 @@ private fun RatingCard(
                         .weight(1f)
                         .height(barHeight)
                         .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                        .background(BacalahColors.Ember),
+                        .background(if (count > 0) BacalahColors.Ember else BacalahColors.Ink800),
                 )
             }
         }
@@ -1354,12 +1362,12 @@ private fun TonalActionRow(label: String, icon: ImageVector, onClick: () -> Unit
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(BacalahColors.Ink800)
+            .background(BacalahColors.Ink900)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = BacalahColors.Ember, modifier = Modifier.size(20.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = BacalahColors.TextSecondary, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = label,

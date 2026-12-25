@@ -25,6 +25,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -146,7 +147,12 @@ class DownloadTest {
         fileSystem: FileSystem = FakeFileSystem(),
     ): Harness {
         val store = PageStore(fileSystem, root, maxBytes = Long.MAX_VALUE)
-        val downloader = ImageDownloader(fetcher, store, scope = backgroundScope)
+        val downloader = ImageDownloader(
+            fetcher,
+            store,
+            scope = backgroundScope,
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+        )
         val repository = DownloadRepository(
             api = api,
             downloader = downloader,

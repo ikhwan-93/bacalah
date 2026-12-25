@@ -11,48 +11,65 @@ import kotlin.time.Instant
  */
 object ChapterMerger {
     /**
-     * Groups [chapters] into one [ChapterRow] per (volume, number).
+     * Groups [chapters] into rows by volume and number (or, for unnumbered chapters, by title or id).
      *
      * Null, blank and whitespace-only volume and number values are treated as missing, and row
-     * keys are trimmed; chapters are kept unchanged. Chapters with the same trimmed volume and
-     * number share a row, including across scanlation groups.
+     * keys are trimmed; chapters are kept unchanged. Chapters with a non-blank number and the
+     * same trimmed volume and number share a row, including across scanlation groups.
+     * Unnumbered chapters (`number` missing or blank) do not merge with one another merely
+     * because they share a volume: titled ones group by `(volume, trimmed non-blank title)`, and
+     * titleless ones each get their own row keyed by chapter id.
      *
-     * Rows are returned in reading order:
-     * 1. Rows with a volume come before rows without one. Numeric volumes sort numerically
-     *    ("2" before "10"), then non-numeric volumes by string, then rows without a volume.
-     * 2. Inside a volume (and among rows without a volume), numbered chapters come first in
-     *    numeric order ("12.5" between "12" and "13"). Unnumbered chapters (missing or
-     *    unparseable numbers) come after them, earliest [Chapter.publishAt] first, using the
-     *    earliest publish time among the row's chapters.
+     * Rows are returned in reading order, primarily by chapter number rather than volume:
+     * 1. Numbered chapters (numeric `number`) come first in numeric chapter order ("12.5" between
+     *    "12" and "13"), so a chapter with a missing volume still lands in its numeric place.
+     *    Ties on chapter number break by volume (numeric volumes numerically, then non-numeric
+     *    volumes by string, then missing volume), then by the number string and first chapter id.
+     * 2. Rows without a numeric chapter number (null/blank or non-numeric like "Extra") come after
+     *    all numbered rows, ordered by volume, then earliest [Chapter.publishAt] among the row's
+     *    chapters, then title, number and first chapter id for determinism.
      *
-     * Ties keep the input order. Within a row, [ChapterRow.chapters] keeps the input order and
-     * holds every variant (readable or not). [ChapterRow.title] is the first non-blank title
-     * among the row's chapters, or null.
+     * Within a row, [ChapterRow.chapters] keeps the input order and holds every variant (readable
+     * or not). [ChapterRow.title] is the first non-blank title among the row's chapters, or null.
      */
     fun merge(chapters: List<Chapter>): List<ChapterRow> {
-        val grouped = LinkedHashMap<Pair<String?, String?>, MutableList<Chapter>>()
+        val grouped = LinkedHashMap<RowKey, MutableList<Chapter>>()
         for (chapter in chapters) {
-            val key = chapter.volume.asKey() to chapter.number.asKey()
+            val key = rowKeyOf(chapter)
             grouped.getOrPut(key) { mutableListOf() }.add(chapter)
         }
         return grouped
             .map { (key, variants) ->
                 SortableRow(
                     row = ChapterRow(
-                        volume = key.first,
-                        number = key.second,
+                        volume = key.volume,
+                        number = key.number,
                         title = variants.firstNotNullOfOrNull { chapter ->
                             chapter.title?.trim()?.takeIf { it.isNotEmpty() }
                         },
                         chapters = variants.toList(),
                     ),
-                    volumeNumber = key.first?.toDoubleOrNull(),
-                    chapterNumber = key.second?.toDoubleOrNull(),
+                    volumeNumber = key.volume?.toDoubleOrNull(),
+                    chapterNumber = key.number?.toDoubleOrNull(),
                     earliestPublishAt = variants.minOf { it.publishAt },
                 )
             }
             .sortedWith(ROW_ORDER)
             .map { it.row }
+    }
+
+    private data class RowKey(val volume: String?, val number: String?, val discriminator: String)
+
+    private fun rowKeyOf(chapter: Chapter): RowKey {
+        val volume = chapter.volume.asKey()
+        val number = chapter.number.asKey()
+        if (number != null) return RowKey(volume, number, "number")
+        val title = chapter.title?.trim()?.takeIf { it.isNotEmpty() }
+        return if (title != null) {
+            RowKey(volume, null, "title:$title")
+        } else {
+            RowKey(volume, null, "id:${chapter.id.value}")
+        }
     }
 
     /**
@@ -108,8 +125,33 @@ object ChapterMerger {
     )
 
     private val ROW_ORDER = Comparator<SortableRow> { a, b ->
-        val volumeOrder = compareVolumes(a, b)
-        if (volumeOrder != 0) volumeOrder else compareChapterNumbers(a, b)
+        when {
+            (a.chapterNumber != null) != (b.chapterNumber != null) -> if (a.chapterNumber != null) -1 else 1
+            a.chapterNumber != null && b.chapterNumber != null -> compareNumbered(a, b)
+            else -> compareUnnumbered(a, b)
+        }
+    }
+
+    private fun compareNumbered(a: SortableRow, b: SortableRow): Int {
+        val byChapter = a.chapterNumber!!.compareTo(b.chapterNumber!!)
+        if (byChapter != 0) return byChapter
+        val byVolume = compareVolumes(a, b)
+        if (byVolume != 0) return byVolume
+        val byNumberString = (a.row.number ?: "").compareTo(b.row.number ?: "")
+        if (byNumberString != 0) return byNumberString
+        return a.row.chapters.firstOrNull()?.id?.value.orEmpty().compareTo(b.row.chapters.firstOrNull()?.id?.value.orEmpty())
+    }
+
+    private fun compareUnnumbered(a: SortableRow, b: SortableRow): Int {
+        val byVolume = compareVolumes(a, b)
+        if (byVolume != 0) return byVolume
+        val byPublish = a.earliestPublishAt.compareTo(b.earliestPublishAt)
+        if (byPublish != 0) return byPublish
+        val byTitle = (a.row.title ?: "").compareTo(b.row.title ?: "")
+        if (byTitle != 0) return byTitle
+        val byNumber = (a.row.number ?: "").compareTo(b.row.number ?: "")
+        if (byNumber != 0) return byNumber
+        return a.row.chapters.firstOrNull()?.id?.value.orEmpty().compareTo(b.row.chapters.firstOrNull()?.id?.value.orEmpty())
     }
 
     private fun compareVolumes(a: SortableRow, b: SortableRow): Int {
@@ -128,19 +170,5 @@ object ChapterMerger {
             else -> aVolume.compareTo(bVolume)
         }
     }
-
-    private fun compareChapterNumbers(a: SortableRow, b: SortableRow): Int {
-        return when {
-            a.chapterNumber != null && b.chapterNumber != null -> {
-                val numeric = a.chapterNumber.compareTo(b.chapterNumber)
-                if (numeric != 0) numeric else (a.row.number ?: "").compareTo(b.row.number ?: "")
-            }
-            a.chapterNumber != null -> -1
-            b.chapterNumber != null -> 1
-            else -> {
-                val published = a.earliestPublishAt.compareTo(b.earliestPublishAt)
-                if (published != 0) published else (a.row.number ?: "").compareTo(b.row.number ?: "")
-            }
-        }
-    }
 }
+

@@ -191,11 +191,11 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
                 text = "Settings",
                 style = MaterialTheme.typography.headlineSmall,
                 color = BacalahColors.TextPrimary,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+                modifier = Modifier.padding(bottom = 4.dp),
             )
         }
 
-        item(key = "heading_reading") { SettingsSectionHeader("Reading") }
+        item(key = "heading_reading") { SettingsSectionHeader("Reading", topPadding = 0.dp) }
         item(key = "language") {
             SettingsRow(
                 title = "Language",
@@ -288,6 +288,7 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
                             imageVector = Icons.Rounded.Upload,
                             contentDescription = null,
                             tint = BacalahColors.TextSecondary,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 },
@@ -313,6 +314,7 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
                         imageVector = Icons.Rounded.Download,
                         contentDescription = null,
                         tint = BacalahColors.TextSecondary,
+                        modifier = Modifier.size(20.dp),
                     )
                 },
                 onClick = if (state.busy) {
@@ -335,7 +337,8 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                         contentDescription = null,
-                        tint = BacalahColors.TextTertiary,
+                        tint = BacalahColors.TextSecondary,
+                        modifier = Modifier.size(20.dp),
                     )
                 },
                 onClick = onOpenDownloads,
@@ -363,6 +366,7 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
                         imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                         contentDescription = null,
                         tint = BacalahColors.TextSecondary,
+                        modifier = Modifier.size(20.dp),
                     )
                 },
                 onClick = {
@@ -553,14 +557,11 @@ fun SettingsScreen(container: AppContainer, onOpenDownloads: () -> Unit) {
 }
 
 @Composable
-private fun SettingsSectionHeader(text: String) {
-    Column {
-        Spacer(modifier = Modifier.height(12.dp))
-        SectionHeading(
-            text = text,
-            modifier = Modifier.padding(start = 4.dp),
-        )
-    }
+private fun SettingsSectionHeader(text: String, topPadding: androidx.compose.ui.unit.Dp = 16.dp) {
+    SectionHeading(
+        text = text,
+        modifier = Modifier.padding(top = topPadding),
+    )
 }
 
 @Composable
@@ -589,7 +590,7 @@ private fun SettingsRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyMedium,
                 color = BacalahColors.TextPrimary,
             )
             if (caption != null) {
@@ -632,7 +633,7 @@ private fun SettingsToggleRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyMedium,
                 color = BacalahColors.TextPrimary,
             )
             if (caption != null) {
@@ -675,7 +676,7 @@ private fun ReadingDirectionRow(
     ) {
         Text(
             text = "Default reading direction",
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.bodyMedium,
             color = BacalahColors.TextPrimary,
         )
         ReadingDirectionSegments(
@@ -704,7 +705,7 @@ private fun PreferredGroupRow(
     ) {
         Text(
             text = name,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.bodyMedium,
             color = BacalahColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -716,14 +717,14 @@ private fun PreferredGroupRow(
             enabled = canMoveUp,
             icon = Icons.Rounded.ArrowUpward,
             contentDescription = "Move group up",
-            enabledTint = BacalahColors.TextPrimary,
+            enabledTint = BacalahColors.TextSecondary,
         )
         GroupIconButton(
             onClick = onMoveDown,
             enabled = canMoveDown,
             icon = Icons.Rounded.ArrowDownward,
             contentDescription = "Move group down",
-            enabledTint = BacalahColors.TextPrimary,
+            enabledTint = BacalahColors.TextSecondary,
         )
         GroupIconButton(
             onClick = onRemove,
@@ -756,6 +757,7 @@ private fun GroupIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (enabled) enabledTint else BacalahColors.TextTertiary,
+            modifier = Modifier.size(20.dp),
         )
     }
 }

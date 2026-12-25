@@ -15,6 +15,7 @@ import app.bacalah.core.format.Labels
 import app.bacalah.core.model.ChapterId
 import app.bacalah.core.model.ChapterRow
 import app.bacalah.core.model.GroupId
+import app.bacalah.core.model.Manga
 import app.bacalah.core.model.MangaId
 import app.bacalah.core.model.ReadingDirection
 import app.bacalah.core.model.ReadingStatus
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
 
 data class DetailsUiState(
     val details: MangaDetails? = null,
+    val storedManga: Manga? = null,
     val detailsLoading: Boolean = true,
     val detailsError: String? = null,
     val rows: List<ChapterRow> = emptyList(),
@@ -47,7 +49,9 @@ data class DetailsUiState(
     val statusSheetOpen: Boolean = false,
     val downloadAllSheetOpen: Boolean = false,
     val chapterSheetRow: ChapterRow? = null,
-)
+) {
+    val displayManga: Manga? get() = details?.manga ?: storedManga
+}
 
 class DetailsViewModel(
     private val mangaId: MangaId,
@@ -67,6 +71,11 @@ class DetailsViewModel(
     private var autoDirectionChecked = false
 
     init {
+        viewModelScope.launch {
+            val stored = loadStoredManga()
+            _state.update { it.copy(storedManga = stored) }
+            maybeApplyAutoDirection()
+        }
         loadDetails()
         observeChapters()
 
@@ -129,7 +138,7 @@ class DetailsViewModel(
     }
 
     fun addToLibrary() {
-        val currentManga = _state.value.details?.manga ?: return
+        val currentManga = _state.value.displayManga ?: return
         viewModelScope.launch {
             library.add(currentManga)
             _state.update { it.copy(statusSheetOpen = true) }
@@ -234,9 +243,18 @@ class DetailsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                _state.update { it.copy(detailsLoading = false, detailsError = Labels.errorMessage(t)) }
+                val stored = _state.value.storedManga ?: loadStoredManga()
+                _state.update { it.copy(storedManga = stored, detailsLoading = false, detailsError = Labels.errorMessage(t)) }
             }
         }
+    }
+
+    private suspend fun loadStoredManga(): Manga? = try {
+        manga.storedManga(mangaId)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     private fun observeChapters() {
@@ -268,10 +286,16 @@ class DetailsViewModel(
     private fun maybeApplyAutoDirection() {
         if (autoDirectionChecked || !directionFlowEmitted) return
         val s = _state.value
-        val details = s.details ?: return
-        autoDirectionChecked = true
-        if (s.mangaDirection == null && hasLongStripTag(details.manga.tags)) {
+        val manga = s.displayManga ?: return
+        if (s.mangaDirection != null) {
+            autoDirectionChecked = true
+            return
+        }
+        if (hasLongStripTag(manga.tags)) {
+            autoDirectionChecked = true
             viewModelScope.launch { progress.setReadingDirection(mangaId, ReadingDirection.VERTICAL) }
+        } else if (s.details != null) {
+            autoDirectionChecked = true
         }
     }
 }

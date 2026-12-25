@@ -49,6 +49,14 @@ class LabelsTest {
         assertEquals("8.5", Labels.decimal(8.5))
     }
 
+    @Test fun decimal_always_keeps_one_decimal_place_while_compact_count_strips_it() {
+        assertEquals("8.0", Labels.decimal(8.0))
+        assertEquals("8.4", Labels.decimal(8.42))
+        assertEquals("10.0", Labels.decimal(10.0))
+        assertEquals("1k", Labels.compactCount(1_000))
+        assertEquals("1.2k", Labels.compactCount(1_200))
+    }
+
     @Test fun latest_update_line_falls_back_when_no_chapter_is_known() {
         assertEquals("Ch. 162 · 12m", Labels.latestUpdateLine("162", ago(12 * 60_000L), ago(0), nowMs))
         assertEquals("New chapter · 3h", Labels.latestUpdateLine(null, ago(3 * 3_600_000L), ago(0), nowMs))

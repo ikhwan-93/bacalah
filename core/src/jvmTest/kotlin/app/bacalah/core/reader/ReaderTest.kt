@@ -35,9 +35,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -112,7 +115,8 @@ class ReaderTest {
         val downloadFileSystem = FakeFileSystem()
         val onlineStore = PageStore(onlineFileSystem, onlineRoot, maxBytes = Long.MAX_VALUE)
         val downloadStore = PageStore(downloadFileSystem, downloadRoot, maxBytes = Long.MAX_VALUE)
-        val downloader = ImageDownloader(fetcher, onlineStore, scope = scope)
+        val ioDispatcher = scope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher
+        val downloader = ImageDownloader(fetcher, onlineStore, scope = scope, ioDispatcher = ioDispatcher ?: Dispatchers.Default)
         val progress = ProgressRepository(db, now)
         val history = HistoryRepository(db, now)
         val reader = ReaderRepository(
@@ -183,9 +187,35 @@ class ReaderTest {
             loaded.pages.map { it.url },
         )
         assertEquals(
-            listOf(PageKey.online(chapterId, "s1.png"), PageKey.online(chapterId, "s2.png")),
+            listOf(
+                PageKey.online(chapterId, "s1.png", dataSaver = true),
+                PageKey.online(chapterId, "s2.png", dataSaver = true),
+            ),
             loaded.pages.map { it.key },
         )
+    }
+
+    @Test fun data_saver_and_full_quality_pages_for_same_filename_do_not_share_cache_entry() = runTest {
+        val h = harness(scope = this)
+        storeChapter(h.db, chapter("c1", number = "1"))
+        h.api.atHomeServerResults += atHome("abc123", full = listOf("p1.png"), saver = listOf("p1.png"))
+        val fullLoaded = h.reader.load(mangaId, chapterId)
+        val fullPath = h.reader.page(fullLoaded, 0)
+        assertEquals(onlineRoot / "online" / "data" / "c1" / "p1.png", fullPath)
+
+        h.settings.setDataSaver(true)
+        h.api.atHomeServerResults += atHome("abc123", full = listOf("p1.png"), saver = listOf("p1.png"))
+        val saverLoaded = h.reader.load(mangaId, chapterId, recordHistory = false)
+        assertEquals(
+            PageKey.online(chapterId, "p1.png", dataSaver = true),
+            saverLoaded.pages.single().key,
+        )
+        val saverBytes = byteArrayOf(9, 9, 9)
+        h.fetcher.bytesByUrl["https://uploads.example/data-saver/abc123/p1.png"] = saverBytes
+        val saverPath = h.reader.page(saverLoaded, 0)
+
+        assertEquals(onlineRoot / "online" / "data-saver" / "c1" / "p1.png", saverPath)
+        assertContentEquals(saverBytes, h.onlineFileSystem.read(saverPath) { readByteArray() })
     }
 
     @Test fun load_asks_the_api_for_a_chapter_that_is_not_stored() = runTest {
@@ -222,7 +252,7 @@ class ReaderTest {
         assertEquals(first, second)
         assertEquals(listOf("https://uploads.example/data/abc123/p1.png"), h.fetcher.calls)
         assertContentEquals(h.fetcher.bytes, h.onlineFileSystem.read(first) { readByteArray() })
-        assertEquals(onlineRoot / "online" / "c1" / "p1.png", first)
+        assertEquals(onlineRoot / "online" / "data" / "c1" / "p1.png", first)
     }
 
     @Test fun page_downloads_at_most_three_pages_at_a_time() = runTest {
@@ -349,7 +379,7 @@ class ReaderTest {
 
         val second = h.reader.page(loaded, 1)
 
-        assertEquals(onlineRoot / "online" / "c1" / "p2.png", second)
+        assertEquals(onlineRoot / "online" / "data" / "c1" / "p2.png", second)
         assertContentEquals(h.fetcher.bytes, disk.read(second) { readByteArray() })
         assertFailsWith<IOException> { h.reader.page(loaded, 0) }
         assertEquals(2, fileSystem.failed)
@@ -470,6 +500,104 @@ class ReaderTest {
             h.reader.nextChapterId(ChapterId("c1-g1"), rows),
         )
         assertNull(h.reader.nextChapterId(ChapterId("c-missing"), rows))
+    }
+
+    @Test fun next_chapter_id_skips_external_or_unavailable_only_rows() = runTest {
+        val h = harness(scope = this)
+        val rows = ChapterMerger.merge(
+            listOf(
+                chapter("c1", number = "1"),
+                chapter("c2-ext", number = "2", externalUrl = "https://example.com/ext"),
+                chapter("c3-unavail", number = "3", unavailable = true),
+                chapter("c4", number = "4"),
+            ),
+        )
+
+        assertEquals(ChapterId("c4"), h.reader.nextChapterId(ChapterId("c1"), rows))
+        assertEquals(ChapterId("c4"), h.reader.nextChapterId(ChapterId("c2-ext"), rows))
+        assertNull(h.reader.nextChapterId(ChapterId("c4"), rows))
+    }
+
+    @Test fun next_chapter_id_is_null_when_all_later_rows_have_no_readable_pick() = runTest {
+        val h = harness(scope = this)
+        val rows = ChapterMerger.merge(
+            listOf(
+                chapter("c1", number = "1"),
+                chapter("c2-ext", number = "2", externalUrl = "https://example.com/ext"),
+            ),
+        )
+        assertNull(h.reader.nextChapterId(ChapterId("c1"), rows))
+        assertNull(h.reader.nextChapterId(ChapterId("absent"), rows))
+    }
+
+    @Test fun expired_online_page_url_refreshes_at_home_server_and_retries_once() = runTest {
+        val h = harness(scope = this)
+        storeChapter(h.db, chapter("c1", number = "1"))
+        h.api.atHomeServerResults += atHome("oldHash", full = listOf("p1.png"), baseUrl = "https://old.example")
+        h.api.atHomeServerResults += atHome("newHash", full = listOf("p1.png"), baseUrl = "https://new.example")
+        val loaded = h.reader.load(mangaId, chapterId)
+
+        val oldUrl = "https://old.example/data/oldHash/p1.png"
+        val newUrl = "https://new.example/data/newHash/p1.png"
+        h.fetcher.failuresByUrl[oldUrl] = MangaDexException.Client(403, "expired token")
+        h.fetcher.bytesByUrl[newUrl] = byteArrayOf(7, 7, 7)
+
+        val path = h.reader.page(loaded, 0)
+
+        assertEquals(listOf(oldUrl, newUrl), h.fetcher.calls)
+        assertEquals(listOf(chapterId, chapterId), h.api.atHomeServerCalls)
+        assertEquals(path, h.onlineStore.file(loaded.pages[0].key))
+        assertContentEquals(byteArrayOf(7, 7, 7), h.onlineFileSystem.read(path) { readByteArray() })
+    }
+
+    @Test fun expired_data_saver_page_retries_data_saver_url_not_full_quality() = runTest {
+        val h = harness(scope = this)
+        h.settings.setDataSaver(true)
+        storeChapter(h.db, chapter("c1", number = "1"))
+        h.api.atHomeServerResults += atHome("oldHash", full = listOf("p1.png"), saver = listOf("s1.jpg"), baseUrl = "https://old.example")
+        h.api.atHomeServerResults += atHome("newHash", full = listOf("p1.png"), saver = listOf("s1.jpg"), baseUrl = "https://new.example")
+        val loaded = h.reader.load(mangaId, chapterId)
+
+        val oldUrl = "https://old.example/data-saver/oldHash/s1.jpg"
+        val newUrl = "https://new.example/data-saver/newHash/s1.jpg"
+        h.fetcher.failuresByUrl[oldUrl] = MangaDexException.NotFound("expired")
+        h.fetcher.bytesByUrl[newUrl] = byteArrayOf(4, 2)
+
+        val path = h.reader.page(loaded, 0)
+
+        assertEquals(listOf(oldUrl, newUrl), h.fetcher.calls)
+        assertContentEquals(byteArrayOf(4, 2), h.onlineFileSystem.read(path) { readByteArray() })
+    }
+
+    @Test fun non_expiry_page_errors_do_not_refresh_at_home_server_and_403_is_not_network_error() = runTest {
+        val h = harness(scope = this)
+        storeChapter(h.db, chapter("c1", number = "1"))
+        h.api.atHomeServerResults += atHome("abc123", full = listOf("p1.png", "p2.png"))
+        val loaded = h.reader.load(mangaId, chapterId)
+
+        h.fetcher.failure = MangaDexException.Client(400, "bad request")
+        assertFailsWith<MangaDexException.Client> { h.reader.page(loaded, 0) }
+        assertEquals(1, h.api.atHomeServerCalls.size)
+
+        // A real HTTP 403/410 from the image host surfaces with its status, never as MangaDexException.Network.
+        val requests = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            requests += request.url.toString()
+            respond(content = "forbidden", status = HttpStatusCode.Forbidden)
+        }
+        val factory = object : HttpClientEngineFactory<HttpClientEngineConfig> {
+            override fun create(block: HttpClientEngineConfig.() -> Unit): HttpClientEngine = engine
+        }
+        val httpDownloader = ImageDownloader(
+            HttpImageFetcher(HttpClientFactory.createImage(factory, "test")),
+            h.onlineStore,
+            scope = this,
+        )
+        val error = assertFailsWith<MangaDexException> {
+            httpDownloader.page("https://uploads.example/data/abc123/gone.png", PageKey.online(chapterId, "gone.png"))
+        }
+        assertFalse(error is MangaDexException.Network)
+        assertEquals("Something went wrong. Try again.", app.bacalah.core.format.Labels.errorMessage(error))
     }
 
     @Test fun the_http_fetcher_returns_raw_image_bytes() = runTest {

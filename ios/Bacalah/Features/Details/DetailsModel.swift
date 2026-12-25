@@ -20,9 +20,16 @@ struct ChapterSheetTarget: Identifiable {
 final class DetailsModel {
     let mangaId: String
     var details: IosMangaDetails?
+    var storedManga: IosManga? = nil
     var loadError: String?
     var rows: [IosChapterRow] = []
     var chaptersUpdating = true
+    var chaptersError: String? = nil
+
+    var displayManga: IosManga? {
+        details?.manga ?? storedManga
+    }
+
     var query = ""
     var progress: [String: IosProgress] = [:]
     var downloads: [String: IosDownload] = [:]
@@ -40,6 +47,7 @@ final class DetailsModel {
 
     private let api: IosApi
     private let bag = ObservationBag()
+    private var chaptersBag = ObservationBag()
     private var didStart = false
     private var chapterEmissions = 0
     private var autoDirectionApplied = false
@@ -48,9 +56,7 @@ final class DetailsModel {
         self.api = api
         self.mangaId = mangaId
 
-        bag.add(api.chapters(mangaId: mangaId, listener: ArrayListener<IosChapterRow> { [weak self] items in
-            Task { @MainActor [weak self] in self?.receiveChapters(items) }
-        }))
+        subscribeChapters()
         bag.add(api.progressForManga(mangaId: mangaId, listener: ArrayListener<IosProgress> { [weak self] items in
             Task { @MainActor [weak self] in
                 self?.progress = Dictionary(items.map { ($0.chapterId, $0) }, uniquingKeysWith: { _, last in last })
@@ -131,7 +137,32 @@ final class DetailsModel {
 
     func retry() async {
         loadError = nil
+        retryChapters()
         await loadDetails()
+    }
+
+    /// Cancels only the chapter feed subscription and starts a fresh one, resetting its loading/error state.
+    func retryChapters() {
+        subscribeChapters()
+    }
+
+    private func subscribeChapters() {
+        chaptersBag.cancelAll()
+        chapterEmissions = 0
+        chaptersUpdating = true
+        chaptersError = nil
+        chaptersBag.add(api.chapters(mangaId: mangaId, listener: ArrayListener<IosChapterRow>(
+            { [weak self] items in
+                Task { @MainActor [weak self] in self?.receiveChapters(items) }
+            },
+            onError: { [weak self] message in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.chaptersUpdating = false
+                    self.chaptersError = message
+                }
+            }
+        )))
     }
 
     func setQuery(_ value: String) {
@@ -190,6 +221,10 @@ final class DetailsModel {
     }
 
     private func loadDetails() async {
+        let cached: IosManga? = (try? await api.storedManga(mangaId: mangaId)) ?? nil
+        if let cached, storedManga == nil {
+            storedManga = cached
+        }
         let result = try? await api.details(mangaId: mangaId)
         if Task.isCancelled { return }
         if let loaded = result?.value {
@@ -205,6 +240,7 @@ final class DetailsModel {
         chapterEmissions += 1
         rows = items
         chaptersUpdating = chapterEmissions <= 1
+        chaptersError = nil
     }
 
     private func receiveDirection(_ state: IosDirectionState) {

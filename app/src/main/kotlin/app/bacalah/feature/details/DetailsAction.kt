@@ -51,15 +51,14 @@ fun detailsAction(
     }
     val byNewestThenRowOrder = compareByDescending<Triple<Int, Chapter, ReadingProgress>> { it.third.updatedAt }
         .thenBy { it.first }
+        .thenBy { it.third.chapterId.value }
 
-    val unfinished = mapped.filter { !it.third.completed }.sortedWith(byNewestThenRowOrder).firstOrNull()
-    if (unfinished != null) {
-        return DetailsAction.Continue(unfinished.second.id, rows[unfinished.first].number, unfinished.third.page)
-    }
-
-    val lastCompleted = mapped.sortedWith(byNewestThenRowOrder).firstOrNull()
+    val latest = mapped.sortedWith(byNewestThenRowOrder).firstOrNull()
         ?: return DetailsAction.Start(firstChapter.id, firstRow.number)
-    val next = chosenRows.firstOrNull { it.first > lastCompleted.first }
+    if (!latest.third.completed) {
+        return DetailsAction.Continue(latest.second.id, rows[latest.first].number, latest.third.page)
+    }
+    val next = chosenRows.firstOrNull { it.first > latest.first }
         ?: return DetailsAction.ReadAgain(firstChapter.id)
     return DetailsAction.Continue(next.third.id, next.second.number, 0)
 }

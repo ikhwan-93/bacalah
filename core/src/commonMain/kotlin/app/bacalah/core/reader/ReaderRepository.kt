@@ -18,7 +18,10 @@ import app.bacalah.core.network.MangaDexException
 import app.bacalah.core.network.MangaDexJson
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import okio.Path
@@ -81,11 +84,21 @@ class ReaderRepository(
     /**
      * The path of page [index], downloading it when it is not stored yet.
      * A downloaded page is served from [downloadStore] and never touches the network.
+     * When an online page fails with an expired at-home URL status (HTTP 403, 404 or 410), asks the page server
+     * once more for a fresh URL with the same quality (`data-saver` vs `data`) and retries that page once.
      */
     suspend fun page(chapter: LoadedChapter, index: Int): Path {
         val source = chapter.pages[index]
         if (source.url.isEmpty()) return storedDownloadedPage(source.key)
-        return downloader.page(source.url, source.key)
+        return try {
+            downloader.page(source.url, source.key)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: MangaDexException) {
+            if (!failure.isExpiredPageUrlError()) throw failure
+            val retryUrl = refreshedPageUrl(chapter.chapter.id, source.url) ?: throw failure
+            downloader.page(retryUrl, source.key)
+        }
     }
 
     /** The string form of [page], for APIs (such as image loaders) that take a string path or URL. */
@@ -107,17 +120,21 @@ class ReaderRepository(
     }
 
     /**
-     * The chapter reading should open after [chapterId]: the chapter [ChapterMerger.pick] chooses from the
-     * row after the one holding [chapterId], using the preferred groups. Null when the row is last or has
-     * no readable chapter. [chapters] are the merged rows of the manga the caller already holds (from
-     * `MangaRepository.chapters(mangaId)`); the manga id is not needed to pick the next one.
+     * The chapter reading should open after [chapterId]: the chapter [ChapterMerger.pick] chooses using the
+     * preferred groups, skipping any later rows whose pick is null (external-only or unavailable chapters).
+     * Null when [chapterId] is not found in [chapters] or no subsequent row has a readable chapter. [chapters]
+     * are the merged rows of the manga the caller already holds; the manga id is not needed to pick the next one.
      */
     suspend fun nextChapterId(
         chapterId: ChapterId,
         chapters: List<ChapterRow>,
     ): ChapterId? {
-        val next = ChapterMerger.next(chapters, chapterId) ?: return null
-        return ChapterMerger.pick(next, settings.preferredGroups.first())?.id
+        val index = chapters.indexOfFirst { row -> row.chapters.any { it.id == chapterId } }
+        if (index < 0) return null
+        val preferred = settings.preferredGroups.first()
+        return chapters.drop(index + 1).firstNotNullOfOrNull { row ->
+            ChapterMerger.pick(row, preferred)?.id
+        }
     }
 
     /**
@@ -143,11 +160,35 @@ class ReaderRepository(
     }
 
     private suspend fun storedChapter(chapterId: ChapterId): Chapter? =
-        db.chapterQueries.selectChapterById(chapterId.value).executeAsOneOrNull()?.toChapter()
+        withContext(Dispatchers.Default) {
+            db.chapterQueries.selectChapterById(chapterId.value).executeAsOneOrNull()?.toChapter()
+        }
 
     private suspend fun storedDownloadedPage(key: PageKey): Path =
         downloadStore.file(key)
             ?: throw MangaDexException.Unexpected("downloaded page not found: ${key.value}", null)
+
+    private fun MangaDexException.isExpiredPageUrlError(): Boolean =
+        this is MangaDexException.NotFound || (this is MangaDexException.Client && (status == 403 || status == 404 || status == 410))
+
+    /**
+     * Rebuilds an online page URL from a freshly fetched at-home server, keeping the quality segment and file
+     * name from [failedUrl]. Null when the server lookup fails (the caller rethrows the original page failure).
+     */
+    private suspend fun refreshedPageUrl(chapterId: ChapterId, failedUrl: String): String? {
+        val dataSaver = failedUrl.contains("/$DATA_SAVER_SEGMENT/")
+        val segment = if (dataSaver) DATA_SAVER_SEGMENT else DATA_SEGMENT
+        val fileName = failedUrl.substringBefore('?').substringAfterLast('/')
+        if (fileName.isEmpty() || fileName == failedUrl) return null
+        return try {
+            val server = api.atHomeServer(chapterId)
+            "${server.baseUrl}/$segment/${server.hash}/$fileName"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     /**
      * The chapter of a finished download whose every page file is still in [downloadStore], or null when
@@ -157,7 +198,9 @@ class ReaderRepository(
      * away, so a bare chapter is built from the download row when the row is all that is left.
      */
     private suspend fun downloadedChapter(chapterId: ChapterId): LoadedChapter? {
-        val row = db.downloadQueries.selectDownload(chapterId.value).executeAsOneOrNull() ?: return null
+        val row = withContext(Dispatchers.Default) {
+            db.downloadQueries.selectDownload(chapterId.value).executeAsOneOrNull()
+        } ?: return null
         if (row.state != COMPLETED_STATE) return null
         val names = row.pageFiles?.let(::decodePageFiles) ?: return null
         if (names.isEmpty()) return null
@@ -188,7 +231,7 @@ class ReaderRepository(
         return files.map { file ->
             PageSource(
                 url = "${server.baseUrl}/$segment/${server.hash}/$file",
-                key = PageKey.online(chapterId, file),
+                key = PageKey.online(chapterId, file, dataSaver = dataSaver),
             )
         }
     }

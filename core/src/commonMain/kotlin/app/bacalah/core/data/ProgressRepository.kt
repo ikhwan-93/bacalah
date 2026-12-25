@@ -12,7 +12,9 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 data class ReadingProgress(
     val chapterId: ChapterId,
@@ -35,8 +37,9 @@ class ProgressRepository(
             .asFlow()
             .mapToOneOrNull(Dispatchers.Default)
             .map { it?.toModel() }
+            .flowOn(Dispatchers.Default)
 
-    suspend fun save(progress: ReadingProgress) {
+    suspend fun save(progress: ReadingProgress) = withContext(Dispatchers.Default) {
         db.progressQueries.upsertProgress(
             chapterId = progress.chapterId.value,
             mangaId = progress.mangaId.value,
@@ -47,8 +50,9 @@ class ProgressRepository(
     }
 
     /** The progress row for [mangaId] with the latest [ReadingProgress.updatedAt], or null when never read. */
-    suspend fun lastRead(mangaId: MangaId): ReadingProgress? =
+    suspend fun lastRead(mangaId: MangaId): ReadingProgress? = withContext(Dispatchers.Default) {
         db.progressQueries.selectLastRead(mangaId.value).executeAsOneOrNull()?.toModel()
+    }
 
     /** Stored progress rows for [mangaId], most recently updated first. */
     fun progressForManga(mangaId: MangaId): Flow<List<ReadingProgress>> =
@@ -56,12 +60,13 @@ class ProgressRepository(
             .asFlow()
             .mapToList(Dispatchers.Default)
             .map { rows -> rows.map { it.toModel() } }
+            .flowOn(Dispatchers.Default)
 
     /**
      * Marks one chapter as read or unread. An existing row keeps its page; a new row starts at page 0.
      * Marking unread only clears the completed flag and keeps the page.
      */
-    suspend fun setChapterRead(chapterId: ChapterId, mangaId: MangaId, read: Boolean) {
+    suspend fun setChapterRead(chapterId: ChapterId, mangaId: MangaId, read: Boolean) = withContext(Dispatchers.Default) {
         val timestamp = now()
         val existing = db.progressQueries.selectProgress(chapterId.value).executeAsOneOrNull()
         db.progressQueries.upsertProgress(
@@ -79,12 +84,13 @@ class ProgressRepository(
             .asFlow()
             .mapToOneOrNull(Dispatchers.Default)
             .map { row -> ReadingDirection.entries.firstOrNull { it.name == row?.readingDirection } }
+            .flowOn(Dispatchers.Default)
 
     /**
      * Stores [direction] on the manga row. The direction is a column of `manga`, so when no row exists for
      * [mangaId] a placeholder is saved first; it does not make the manga a library entry.
      */
-    suspend fun setReadingDirection(mangaId: MangaId, direction: ReadingDirection) {
+    suspend fun setReadingDirection(mangaId: MangaId, direction: ReadingDirection) = withContext(Dispatchers.Default) {
         db.transaction {
             db.mangaQueries.insertMangaIfAbsent(
                 id = mangaId.value,

@@ -107,8 +107,9 @@ struct CoverImage: View {
     }
 }
 
-/// A capsule chip. Selected chips are filled Ember with on-ember text; others sit on Ink 800. When `action` is set the
-/// chip is a button with a 48 pt minimum touch target.
+/// A capsule chip. Visual capsule is 40 pt tall inside a 48 pt touch target (4 pt slack top and bottom), so flow rows
+/// with 48 pt subview height and 0 pt lineSpacing show an exact 8 pt visible vertical gap alongside 8 pt horizontal
+/// spacing. Selected chips are filled Ember with on-ember text; others sit on Ink 800.
 struct Pill: View {
     let text: String
     var selected: Bool = false
@@ -116,10 +117,14 @@ struct Pill: View {
 
     var body: some View {
         if let action {
-            Button(action: action) { label }
-                .buttonStyle(PressScaleStyle())
-                .frame(minHeight: 48)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+            Button(action: action) {
+                label
+                    .frame(maxHeight: 48)
+            }
+            .buttonStyle(PressScaleStyle())
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+            .accessibilityAddTraits(selected ? .isSelected : [])
         } else {
             label
         }
@@ -131,12 +136,38 @@ struct Pill: View {
             .foregroundStyle(selected ? BacalahColor.onEmber : BacalahColor.textPrimary)
             .lineLimit(1)
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .frame(minHeight: 36)
+            .frame(height: 40)
             .background(
                 selected ? BacalahColor.ember : BacalahColor.ink800,
                 in: Capsule()
             )
+    }
+}
+
+/// Non-interactive tag chip: 28 pt visual height, 12 pt horizontal padding, Ink 800 fill. No outer touch frame —
+/// pair with flow layouts using 8 pt spacing in both directions.
+struct TagPill: View {
+    let text: String
+
+    init(text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(BacalahFont.label)
+            .foregroundStyle(BacalahColor.textPrimary)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(BacalahColor.ink800, in: Capsule())
+    }
+}
+
+extension View {
+    /// Keeps numeric columns and changing counters from shifting horizontally as digits change.
+    func bacalahTabularDigits() -> some View {
+        monospacedDigit()
     }
 }
 
@@ -171,12 +202,9 @@ struct SkeletonBox: View {
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(BacalahColor.ink800)
-            .opacity(dim ? 0.6 : 0.35)
+            .opacity(reduceMotion ? 0.5 : (dim ? 0.6 : 0.35))
             .onAppear {
-                guard !reduceMotion else {
-                    dim = true
-                    return
-                }
+                guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
                     dim = true
                 }
@@ -197,6 +225,7 @@ struct ErrorStrip: View {
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Try again", action: onRetry)
+                .buttonStyle(PressScaleStyle())
                 .font(BacalahFont.label)
                 .foregroundStyle(BacalahColor.ember)
                 .frame(minHeight: 48)
@@ -242,22 +271,26 @@ struct EmptyStateView: View {
 /// settings rows never use it.
 struct GlassSurface<Content: View>: View {
     var cornerRadius: CGFloat = 24
+    var circle: Bool = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        content()
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        if circle {
+            content()
+                .glassEffect(.regular, in: Circle())
+        } else {
+            content()
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
     }
 }
 
-/// Darkens a label to 0.75 opacity on touch-down. Reduce Motion keeps full opacity.
+/// Darkens a label to 0.75 opacity on touch-down. Reduce Motion keeps the opacity fade (transform-free feedback).
 struct PressScaleStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed && !reduceMotion ? 0.75 : 1)
-            .animation(BacalahMotion.effects, value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .animation(BacalahMotion.press, value: configuration.isPressed)
     }
 }
 

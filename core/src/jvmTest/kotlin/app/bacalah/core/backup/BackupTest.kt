@@ -595,6 +595,61 @@ class BackupTest {
         )
     }
 
+    @Test fun preferred_group_names_and_order_survive_export_import_round_trip() = runTest {
+        val source = testDb()
+        seed(source)
+        val sourceSettings = testSettings()
+        sourceSettings.preferGroup(app.bacalah.core.model.ScanlationGroup(GroupId("g-b"), "Group B"))
+        sourceSettings.preferGroup(app.bacalah.core.model.ScanlationGroup(GroupId("g-a"), "Group A"))
+        val text = BackupManager(source, sourceSettings).export()
+
+        val target = testDb()
+        val targetSettings = testSettings()
+        val report = BackupManager(target, targetSettings).import(text)
+
+        assertTrue(report.settingsApplied)
+        assertEquals(
+            listOf(
+                app.bacalah.core.data.PreferredGroup(GroupId("g-a"), "Group A"),
+                app.bacalah.core.data.PreferredGroup(GroupId("g-b"), "Group B"),
+            ),
+            targetSettings.preferredGroupsWithNames.first(),
+        )
+    }
+
+    @Test fun settings_record_without_preferred_group_names_still_decodes() = runTest {
+        val legacy = """
+            {"version":1,"exportedAt":"2026-12-24T00:00:00Z",
+             "settings":{"language":"en","showAdultContent":false,"dataSaver":false,"readingDirection":null,"preferredGroups":["g1"]}}
+        """.trimIndent()
+        val decoded = BackupCodec.decode(legacy)
+        assertEquals(emptyMap(), decoded.settings?.preferredGroupNames)
+
+        val target = testDb()
+        val targetSettings = testSettings()
+        BackupManager(target, targetSettings).import(legacy)
+        assertEquals(listOf(GroupId("g1")), targetSettings.preferredGroups.first())
+    }
+
+    @Test fun import_fills_reading_direction_on_placeholder_manga_rows_without_overwriting_existing_direction() = runTest {
+        val source = testDb()
+        source.mangaQueries.insertMangaIfAbsent("m1", "Manga One", null, "safe", "LEFT_TO_RIGHT", 10L)
+        source.mangaQueries.insertMangaIfAbsent("m2", "Manga Two", null, "safe", "VERTICAL", 20L)
+        val text = BackupManager(source, testSettings()).export()
+
+        val target = testDb()
+        // Placeholder row from history/progress has no reading direction yet.
+        target.mangaQueries.insertMangaIfAbsent("m1", "", null, "safe", null, 99L)
+        target.mangaQueries.insertMangaIfAbsent("m2", "Local Two", null, "safe", "RIGHT_TO_LEFT", 88L)
+        BackupManager(target, testSettings()).import(text)
+
+        val m1 = assertNotNull(target.mangaQueries.selectMangaById("m1").executeAsOneOrNull())
+        assertEquals("LEFT_TO_RIGHT", m1.readingDirection)
+        assertEquals("", m1.title)
+        assertEquals(99L, m1.addedAt)
+        assertEquals("RIGHT_TO_LEFT", target.mangaQueries.selectMangaById("m2").executeAsOneOrNull()?.readingDirection)
+    }
+
     private fun seed(db: BacalahDb) {
         db.mangaQueries.insertMangaIfAbsent("m1", "Title m1", "m1.jpg", "erotica", "VERTICAL", 10L)
         db.mangaQueries.insertMangaIfAbsent("m2", "Title m2", null, "safe", null, 20L)

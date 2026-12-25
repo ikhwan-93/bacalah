@@ -115,7 +115,7 @@ struct HomeView: View {
                     .aspectRatio(3.0 / 4.0, contentMode: .fit)
                     .frame(width: 128, height: 128 * 4.0 / 3.0)
                 Text(item.manga.title)
-                    .font(BacalahFont.body.weight(.semibold))
+                    .font(BacalahFont.body)
                     .foregroundStyle(BacalahColor.textPrimary)
                     .lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)
@@ -131,7 +131,7 @@ struct HomeView: View {
         }
         .buttonStyle(PressScaleStyle())
         .contextMenu {
-            Button(role: .destructive) {
+            Button {
                 model.removeHistory(item.manga.id)
             } label: {
                 Text("Remove from history")
@@ -162,7 +162,7 @@ struct HomeView: View {
                     }
                     .padding(.horizontal, 20)
                 } else {
-                    Text("Nothing trending right now.")
+                    Text("Nothing trending right now")
                         .font(BacalahFont.body)
                         .foregroundStyle(BacalahColor.textSecondary)
                         .padding(.horizontal, 20)
@@ -223,18 +223,28 @@ struct HomeView: View {
         }
     }
 
+    @ViewBuilder
     private var pageDots: some View {
-        HStack(spacing: 6) {
-            ForEach(model.popular.indices, id: \.self) { index in
-                Capsule()
-                    .fill(index == activeIndex ? BacalahColor.ember : BacalahColor.textTertiary)
-                    .frame(width: index == activeIndex ? 18 : 6, height: 6)
-                    .animation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.spatial, value: activeIndex)
+        if model.popular.count > 7 {
+            Text("\(min(activeIndex + 1, model.popular.count)) / \(model.popular.count)")
+                .font(BacalahFont.caption)
+                .foregroundStyle(BacalahColor.textSecondary)
+                .monospacedDigit()
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("Page \(min(activeIndex + 1, model.popular.count)) of \(model.popular.count)")
+        } else {
+            HStack(spacing: 6) {
+                ForEach(model.popular.indices, id: \.self) { index in
+                    Capsule()
+                        .fill(index == activeIndex ? BacalahColor.ember : BacalahColor.textTertiary)
+                        .frame(width: index == activeIndex ? 18 : 6, height: 6)
+                        .animation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.spatial, value: activeIndex)
+                }
             }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Page \(min(activeIndex + 1, model.popular.count)) of \(model.popular.count)")
         }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Page \(min(activeIndex + 1, model.popular.count)) of \(model.popular.count)")
     }
 
     // MARK: - Latest updates
@@ -395,9 +405,8 @@ private struct HeroCard: View {
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0),
-                        .init(color: BacalahColor.ink950.opacity(0.72), location: 0.16),
-                        .init(color: BacalahColor.ink950.opacity(0.94), location: 0.40),
-                        .init(color: BacalahColor.ink950, location: 1),
+                        .init(color: BacalahColor.ink950.opacity(0.55), location: 0.42),
+                        .init(color: BacalahColor.ink950.opacity(0.92), location: 1),
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -451,7 +460,7 @@ private struct HeroCard: View {
             if !genres.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(genres, id: \.id) { tag in
-                        HeroTagPill(text: tag.name)
+                        TagPill(text: tag.name)
                     }
                 }
                 .padding(.top, 8)
@@ -465,21 +474,5 @@ private struct HeroCard: View {
         [manga.title, authors, genres.map(\.name).joined(separator: ", ")]
             .filter { !$0.isEmpty }
             .joined(separator: ". ")
-    }
-}
-
-/// Non-interactive tag chip drawn over the hero scrim.
-private struct HeroTagPill: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(BacalahFont.label)
-            .foregroundStyle(BacalahColor.textPrimary)
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-            .frame(minHeight: 28)
-            .background(BacalahColor.ink800, in: Capsule())
     }
 }
