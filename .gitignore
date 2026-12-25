@@ -8,3 +8,5 @@ local.properties
 sample.jpeg
 /Payload/
 /*.ipa
+
+/compiled/
