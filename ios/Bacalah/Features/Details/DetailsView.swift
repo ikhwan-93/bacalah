@@ -1,13 +1,6 @@
 import SwiftUI
 import Core
 
-private struct DetailsScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
 /// Minimal wrapping layout for genre pills so long tag names wrap instead of overflowing the header column.
 private struct GenreFlowLayout: Layout {
     var spacing: CGFloat = 8
@@ -57,7 +50,6 @@ struct DetailsView: View {
 
     @State private var model: DetailsModel
     @State private var scrollOffset: CGFloat = 0
-    @State private var scrollRestMinY: CGFloat? = nil
     @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -73,6 +65,9 @@ struct DetailsView: View {
         ZStack(alignment: .top) {
             BacalahColor.ink950.ignoresSafeArea()
             screenContent(model: model)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .top, spacing: 0) {
             topGlassBar(model: model)
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -116,83 +111,76 @@ struct DetailsView: View {
     }
 
     private func topGlassBar(model: DetailsModel) -> some View {
-        let barOpacity = min(1, max(0, scrollOffset / 140))
-        let titleOpacity = min(1, max(0, (scrollOffset - 110) / 60))
-        return ZStack {
-            BacalahColor.ink950
-                .opacity(barOpacity)
-                .allowsHitTesting(false)
-
-            if let title = model.displayManga?.title {
-                Text(title)
-                    .font(BacalahFont.body)
-                    .foregroundStyle(BacalahColor.textPrimary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-                    .padding(.leading, 80)
-                    .padding(.trailing, 140)
-                    .opacity(titleOpacity)
-                    .allowsHitTesting(false)
-            }
-
-            GlassEffectContainer {
-                HStack(spacing: 12) {
-                    GlassSurface(cornerRadius: 24, circle: true) {
-                        Button {
-                            var path = router.path
-                            if !path.isEmpty {
-                                path.removeLast()
-                                router.path = path
-                            }
-                        } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(BacalahColor.textPrimary)
-                                .frame(width: 48, height: 48)
-                                .contentShape(Circle())
+        let barOpacity = min(1, max(0, scrollOffset / 120))
+        let titleOpacity = min(1, max(0, (scrollOffset - 40) / 60))
+        return GlassEffectContainer {
+            HStack(spacing: 12) {
+                GlassSurface(cornerRadius: 24, circle: true) {
+                    Button {
+                        var path = router.path
+                        if !path.isEmpty {
+                            path.removeLast()
+                            router.path = path
                         }
-                        .buttonStyle(PressScaleStyle())
-                        .accessibilityLabel("Back")
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(BacalahColor.textPrimary)
+                            .frame(width: 48, height: 48)
+                            .contentShape(Circle())
                     }
-
-                    Spacer(minLength: 0)
-
-                    GlassSurface(cornerRadius: 24, circle: true) {
-                        ShareLink(item: mangaURL) {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(BacalahColor.textPrimary)
-                                .frame(width: 48, height: 48)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(PressScaleStyle())
-                        .accessibilityLabel("Share")
-                    }
-
-                    GlassSurface(cornerRadius: 24, circle: true) {
-                        Button {
-                            if model.inLibrary {
-                                model.statusSheetOpen = true
-                            } else {
-                                Task { await model.addToLibrary() }
-                            }
-                        } label: {
-                            Image(systemName: model.inLibrary ? "bookmark.fill" : "bookmark")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(model.inLibrary ? BacalahColor.ember : BacalahColor.textPrimary)
-                                .frame(width: 48, height: 48)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(PressScaleStyle())
-                        .accessibilityLabel(model.inLibrary ? "Library status" : "Add to library")
-                    }
+                    .buttonStyle(PressScaleStyle())
+                    .accessibilityLabel("Back")
                 }
-                .padding(.horizontal, 20)
+
+                if let title = model.displayManga?.title {
+                    Text(title)
+                        .font(BacalahFont.body)
+                        .foregroundStyle(BacalahColor.textPrimary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 4)
+                        .opacity(titleOpacity)
+                        .allowsHitTesting(false)
+                } else {
+                    Spacer(minLength: 0)
+                }
+
+                GlassSurface(cornerRadius: 24, circle: true) {
+                    ShareLink(item: mangaURL) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(BacalahColor.textPrimary)
+                            .frame(width: 48, height: 48)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(PressScaleStyle())
+                    .accessibilityLabel("Share")
+                }
+
+                GlassSurface(cornerRadius: 24, circle: true) {
+                    Button {
+                        if model.inLibrary {
+                            model.statusSheetOpen = true
+                        } else {
+                            Task { await model.addToLibrary() }
+                        }
+                    } label: {
+                        Image(systemName: model.inLibrary ? "bookmark.fill" : "bookmark")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(model.inLibrary ? BacalahColor.ember : BacalahColor.textPrimary)
+                            .frame(width: 48, height: 48)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(PressScaleStyle())
+                    .accessibilityLabel(model.inLibrary ? "Library status" : "Add to library")
+                }
             }
+            .padding(.horizontal, 20)
+            .frame(height: 56)
         }
-        .padding(.top, 4)
-        .padding(.bottom, 4)
-        .frame(maxWidth: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity)
+        .background(BacalahColor.ink950.opacity(barOpacity).ignoresSafeArea(edges: .top))
     }
 
     private var headerSkeleton: some View {
@@ -246,7 +234,6 @@ struct DetailsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.effects, value: model.tab)
         .onChange(of: model.tab) { _, _ in
-            scrollRestMinY = nil
             scrollOffset = 0
         }
     }
@@ -259,25 +246,13 @@ struct DetailsView: View {
                 content()
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear.frame(height: 56).allowsHitTesting(false)
-        }
-        .coordinateSpace(name: "detailsScroll")
-        .onPreferenceChange(DetailsScrollOffsetKey.self) { value in
-            if scrollRestMinY == nil { scrollRestMinY = value }
-            scrollOffset = max(0, (scrollRestMinY ?? value) - value)
-        }
+        .onScrollGeometryChange(for: CGFloat.self, of: { geometry in
+            max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+        }, action: { _, newValue in
+            scrollOffset = newValue
+        })
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
-    }
-
-    private var scrollSentinel: some View {
-        GeometryReader { geo in
-            Color.clear.preference(
-                key: DetailsScrollOffsetKey.self,
-                value: geo.frame(in: .named("detailsScroll")).minY
-            )
-        }
     }
 
     private func headerSection(manga: IosManga, details: IosMangaDetails?, model: DetailsModel) -> some View {
@@ -312,7 +287,7 @@ struct DetailsView: View {
                     HStack(spacing: 4) {
                         Text(publicationStatusLabel(manga.status))
                         if let year = manga.year {
-                            Text("· \(Int(year.int32Value))")
+                            Text("· \(String(Int(year.int32Value)))")
                         }
                         if let details, let ratingValue = (details.average ?? details.rating)?.doubleValue {
                             Text("·")
@@ -344,16 +319,14 @@ struct DetailsView: View {
             actionRow(model: model)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 16)
+        .padding(.top, 12)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             backdrop(url: manga.coverUrlLarge)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.vertical, -96)
                 .clipped()
         )
-        .clipped()
     }
 
     private func backdrop(url: String?) -> some View {
@@ -512,7 +485,6 @@ struct DetailsView: View {
                 headerSection(manga: manga, details: details, model: model)
                 chapterSearchBar(model: model)
             }
-            .background(scrollSentinel)
 
             Section {
                 VStack(alignment: .leading, spacing: 12) {
@@ -626,7 +598,6 @@ struct DetailsView: View {
     private func detailsScroll(manga: IosManga, details: IosMangaDetails?, model: DetailsModel) -> some View {
         detailsScrollContainer {
             headerSection(manga: manga, details: details, model: model)
-                .background(scrollSentinel)
 
             Section {
                 VStack(alignment: .leading, spacing: 32) {
