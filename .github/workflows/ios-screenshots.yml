@@ -93,6 +93,11 @@ jobs:
             xcrun simctl launch "$SIM_UDID" app.bacalah.ios
           sleep 22
           xcrun simctl io "$SIM_UDID" screenshot "screenshots/reader.png"
+          # Launch screen icon (captured early so the launch image is visible without a square tile seam).
+          xcrun simctl terminate "$SIM_UDID" app.bacalah.ios || true
+          xcrun simctl launch "$SIM_UDID" app.bacalah.ios
+          sleep 1
+          xcrun simctl io "$SIM_UDID" screenshot "screenshots/launch.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

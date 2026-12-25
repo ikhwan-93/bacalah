@@ -41,6 +41,8 @@ class HomeViewModel(
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
+    private val _pullRefreshing = MutableStateFlow(false)
+    val pullRefreshing: StateFlow<Boolean> = _pullRefreshing.asStateFlow()
 
     private var generation = 0L
     private var nextLatestOffset = 0
@@ -131,6 +133,38 @@ class HomeViewModel(
             } catch (t: Throwable) {
                 if (gen != generation) return@launch
                 _state.update { it.copy(latestLoadingMore = false, latestError = Labels.errorMessage(t)) }
+            }
+        }
+    }
+
+    /** Reloads first pages in place so existing content stays visible behind the pull indicator. */
+    fun refreshFromPull() {
+        if (_pullRefreshing.value) return
+        val gen = generation
+        popularJob?.cancel()
+        latestJob?.cancel()
+        loadMoreJob?.cancel()
+        nextLatestOffset = 0
+        _state.update {
+            it.copy(
+                popularLoading = true,
+                popularError = null,
+                latestLoading = true,
+                latestLoadingMore = false,
+                latestError = null,
+            )
+        }
+        _pullRefreshing.value = true
+        val p = viewModelScope.launch { loadPopular(gen) }
+        val l = viewModelScope.launch { loadLatestFirstPage(gen) }
+        popularJob = p
+        latestJob = l
+        viewModelScope.launch {
+            try {
+                p.join()
+                l.join()
+            } finally {
+                _pullRefreshing.value = false
             }
         }
     }

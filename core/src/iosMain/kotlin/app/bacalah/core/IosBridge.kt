@@ -93,6 +93,11 @@ object IosFormat {
 
     fun decimal(value: Double): String = Labels.decimal(value)
 
+    fun pagesLabel(pages: Int): String = Labels.pagesLabel(pages)
+
+    fun downloadSummary(downloading: Int, paused: Int, failed: Int, saved: Int, total: Int): String =
+        Labels.downloadSummary(downloading, paused, failed, saved, total)
+
     fun latestUpdateLine(
         chapterNumber: String?,
         chapterPublishAtMillis: Long?,

@@ -69,6 +69,20 @@ class LabelsTest {
         assertEquals("xx", Labels.languageName("xx"))
     }
 
+    @Test fun pages_label_handles_singular_and_plural() {
+        assertEquals("1 page", Labels.pagesLabel(1))
+        assertEquals("0 pages", Labels.pagesLabel(0))
+        assertEquals("17 pages", Labels.pagesLabel(17))
+    }
+
+    @Test fun download_summary_never_hides_paused_or_failed_and_omits_zeros() {
+        assertEquals("No downloads yet", Labels.downloadSummary(0, 0, 0, 0, 0))
+        assertEquals("2 paused", Labels.downloadSummary(downloading = 0, paused = 2, failed = 0, saved = 0, total = 2))
+        assertEquals("1 failed", Labels.downloadSummary(downloading = 0, paused = 0, failed = 1, saved = 0, total = 1))
+        assertEquals("2 downloading · 14 saved", Labels.downloadSummary(2, 0, 0, 14, 16))
+        assertEquals("1 downloading · 1 paused · 3 saved", Labels.downloadSummary(1, 1, 0, 3, 5))
+    }
+
     @Test fun error_copy_is_plain_and_specific() {
         assertEquals("No connection. Check your network and try again.", Labels.errorMessage(MangaDexException.Network(null)))
         assertEquals("MangaDex asked to slow down. Try again in 7s.", Labels.errorMessage(MangaDexException.Throttled(7)))

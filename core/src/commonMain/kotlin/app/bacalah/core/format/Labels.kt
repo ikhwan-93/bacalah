@@ -65,6 +65,23 @@ object Labels {
     fun continueProgress(chapterNumber: String?, page: Int): String =
         "${chapterShort(chapterNumber)} · p. ${page + 1}"
 
+    fun pagesLabel(pages: Int): String = if (pages == 1) "1 page" else "$pages pages"
+
+    /**
+     * Summary of download counts. Paused and failed downloads are never hidden behind "No downloads yet"
+     * (that copy is reserved for [total] == 0), and zero-count categories are omitted.
+     */
+    fun downloadSummary(downloading: Int, paused: Int, failed: Int, saved: Int, total: Int): String {
+        if (total == 0) return "No downloads yet"
+        val parts = buildList {
+            if (downloading > 0) add("$downloading downloading")
+            if (paused > 0) add("$paused paused")
+            if (failed > 0) add("$failed failed")
+            if (saved > 0) add("$saved saved")
+        }
+        return if (parts.isEmpty()) "$total" else parts.joinToString(" · ")
+    }
+
     fun compactCount(value: Long): String = when {
         value < 1_000L -> value.toString()
         value < 1_000_000L -> formatTenths(divRoundHalfUp(value * 10L, 1_000L)) + "k"

@@ -258,6 +258,20 @@ class DetailsActionTest {
     }
 
     @Test
+    fun displayed_chapter_rows_reverse_without_mutating_canonical_order() {
+        val rows = listOf("1", "2", "3").map { n -> row("1", n, listOf(chapter("c$n", n))) }
+        val snapshot = rows.toList()
+
+        val newest = displayedChapterRows(rows, newestFirst = true)
+        assertEquals(listOf("3", "2", "1"), newest.map { it.number })
+        assertEquals(snapshot, rows)
+        assertEquals(DetailsAction.Start(ChapterId("c1"), "1"), detailsAction(rows, emptyMap(), emptyList()))
+
+        val oldest = displayedChapterRows(rows, newestFirst = false)
+        assertEquals(rows, oldest)
+    }
+
+    @Test
     fun long_strip_and_web_comic_tags_trigger_vertical_default() {
         assertTrue(hasLongStripTag(listOf(Tag("t1", "Long Strip", "format"))))
         assertTrue(hasLongStripTag(listOf(Tag("t2", "Web Comic", "format"))))

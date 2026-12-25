@@ -37,17 +37,16 @@ data class LibraryUiState(
 )
 
 /** Summary on the "Downloads" row above the grid. */
-fun downloadSummary(downloads: List<Download>): String {
-    val downloading = downloads.count {
-        it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING
-    }
-    val saved = downloads.count { it.state == DownloadState.COMPLETED }
-    return when {
-        downloading == 0 && saved == 0 -> "No downloads yet"
-        downloading == 0 -> "$saved saved"
-        else -> "$downloading downloading · $saved saved"
-    }
-}
+fun downloadSummary(downloads: List<Download>): String =
+    Labels.downloadSummary(
+        downloading = downloads.count {
+            it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING
+        },
+        paused = downloads.count { it.state == DownloadState.PAUSED },
+        failed = downloads.count { it.state == DownloadState.FAILED },
+        saved = downloads.count { it.state == DownloadState.COMPLETED },
+        total = downloads.size,
+    )
 
 class LibraryViewModel(
     private val library: LibraryRepository,

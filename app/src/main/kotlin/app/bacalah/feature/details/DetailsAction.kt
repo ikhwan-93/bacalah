@@ -73,6 +73,10 @@ fun chaptersToDownload(
         .distinct()
         .filter { downloads[it]?.state != DownloadState.COMPLETED }
 
+/** Display-only chapter order; never feed the result into progress, CTA, or next-chapter logic. */
+internal fun displayedChapterRows(rows: List<ChapterRow>, newestFirst: Boolean): List<ChapterRow> =
+    if (newestFirst) rows.reversed() else rows
+
 /** True when a tag name marks a long-strip or web-comic series. */
 fun hasLongStripTag(tags: List<Tag>): Boolean = tags.any { tag ->
     val name = tag.name.lowercase()

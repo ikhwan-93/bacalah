@@ -329,6 +329,10 @@ class ReaderViewModel(
         loadPageIfNeeded(pageIndex + 1)
         loadPageIfNeeded(pageIndex - 1)
         loadPageIfNeeded(pageIndex + 2)
+        if (_state.value.direction == ReadingDirection.VERTICAL) {
+            loadPageIfNeeded(pageIndex + 3)
+            loadPageIfNeeded(pageIndex + 4)
+        }
     }
 
     private data class RowsLookup(val rows: List<ChapterRow>, val fresh: Boolean, val failed: Boolean)

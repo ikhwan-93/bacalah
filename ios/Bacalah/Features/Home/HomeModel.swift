@@ -110,6 +110,37 @@ final class HomeModel {
         await loadLatest(generation: generation)
     }
 
+    /// Pull-to-refresh: reloads page 0 of popular and latest concurrently without clearing existing items,
+    /// keeping content on screen (and showing the top Ember refresh line) while fresh results load.
+    func refreshAll() async {
+        popularTask?.cancel()
+        latestTask?.cancel()
+        popularGeneration += 1
+        latestGeneration += 1
+        let popularGen = popularGeneration
+        let latestGen = latestGeneration
+        popularLoading = true
+        popularError = nil
+        latestLoading = true
+        latestLoadingMore = false
+        latestError = nil
+        latestPagingError = nil
+        latestHasMore = false
+        latestOffset = 0
+        let popularReload = Task { [weak self] in
+            guard let self else { return }
+            await self.loadPopular(generation: popularGen)
+        }
+        let latestReload = Task { [weak self] in
+            guard let self else { return }
+            await self.loadLatest(generation: latestGen)
+        }
+        popularTask = popularReload
+        latestTask = latestReload
+        await popularReload.value
+        await latestReload.value
+    }
+
     func loadMore() async {
         latestPagingError = nil
         guard latestHasMore, !latestLoadingMore, !latestLoading else { return }

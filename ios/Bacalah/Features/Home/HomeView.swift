@@ -37,6 +37,7 @@ struct HomeView: View {
                 }
             }
             .scrollIndicators(.hidden)
+            .refreshable { await model.refreshAll() }
             if (model.popularLoading && !model.popular.isEmpty) || (model.latestLoading && !model.latest.isEmpty) {
                 refreshLine
             }

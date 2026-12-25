@@ -130,6 +130,7 @@ class KtorMangaDexApiTest {
         )
 
         val query = requests.single().url.toString()
+        assertTrue(query.contains("order[followedCount]=desc"), query)
         assertTrue(query.contains("title=prison"), query)
         assertTrue(query.contains("status[]=ongoing"), query)
         assertTrue(query.contains("status[]=completed"), query)
@@ -147,6 +148,7 @@ class KtorMangaDexApiTest {
 
         val query = requests.single().url.toString()
         assertFalse(query.contains("title="), query)
+        assertTrue(query.contains("order[followedCount]=desc"), query)
     }
 
     @Test fun manga_ids_are_sent_in_batches_of_100() = runTest {

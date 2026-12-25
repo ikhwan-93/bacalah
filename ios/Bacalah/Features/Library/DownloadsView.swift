@@ -1,8 +1,8 @@
 import SwiftUI
 import Core
 
-/// Pushed Downloads screen (`Route.downloads`, e.g. from Settings via `router.openDownloads()`). Uses the native
-/// navigation bar back button and the shared download rows also used inside Library's inline downloads view.
+/// Pushed Downloads screen (`Route.downloads`, from Library or Settings via `router.openDownloads()`). Uses the
+/// native navigation bar back button (plus edge-swipe back) and the shared download rows.
 struct DownloadsView: View {
     let api: IosApi
     @State private var model: LibraryModel
@@ -15,7 +15,7 @@ struct DownloadsView: View {
     var body: some View {
         ZStack {
             BacalahColor.ink950.ignoresSafeArea()
-            DownloadsListView(model: model, showsBackToLibrary: false)
+            DownloadsListView(model: model)
         }
         .navigationTitle("Downloads")
         .navigationBarTitleDisplayMode(.inline)
@@ -24,22 +24,13 @@ struct DownloadsView: View {
     }
 }
 
-/// Shared downloads list on an Ink 950 ground: tonal Ink 900 cards, state text, progress and per-state actions,
-/// with swipe actions mirroring the buttons. When `showsBackToLibrary` is set (body switch inside LibraryView), a
-/// "Library" back row is shown above the list so no navigation stack is required.
+/// Downloads list on an Ink 950 ground: tonal Ink 900 cards, state text, progress and per-state actions, with swipe
+/// actions mirroring the buttons. Shown inside the pushed `DownloadsView` navigation destination.
 struct DownloadsListView: View {
     let model: LibraryModel
-    var showsBackToLibrary: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
-            if showsBackToLibrary {
-                backToLibraryRow
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
-                    .padding(.bottom, 8)
-            }
-
             List {
                 if !model.loadedDownloads {
                     ForEach(0..<4, id: \.self) { _ in
@@ -72,30 +63,7 @@ struct DownloadsListView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)
-            .padding(.top, showsBackToLibrary ? 0 : -8)
-        }
-    }
-
-    private var backToLibraryRow: some View {
-        HStack(spacing: 12) {
-            Button {
-                model.setShowDownloads(false)
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(BacalahColor.textPrimary)
-                    .frame(width: 48, height: 48)
-                    .background(BacalahColor.ink900, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(PressScaleStyle())
-            .accessibilityLabel("Back to library")
-
-            Text("Downloads")
-                .font(BacalahFont.title)
-                .foregroundStyle(BacalahColor.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
+            .padding(.top, -8)
         }
     }
 

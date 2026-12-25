@@ -50,6 +50,7 @@ struct DetailsView: View {
 
     @State private var model: DetailsModel
     @State private var scrollOffset: CGFloat = 0
+    @State private var chaptersNewestFirst = false
     @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -253,6 +254,7 @@ struct DetailsView: View {
         })
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
+        .refreshable { await model.retry() }
     }
 
     private func headerSection(manga: IosManga, details: IosMangaDetails?, model: DetailsModel) -> some View {
@@ -284,18 +286,28 @@ struct DetailsView: View {
                             .lineLimit(1)
                     }
 
+                    let showStatus = !(details == nil && manga.status == PublicationStatus.unknown && manga.year == nil)
+                    let metaYear = manga.year.map { String(Int($0.int32Value)) }
+                    let metaRating = (details?.average ?? details?.rating)?.doubleValue
                     HStack(spacing: 4) {
-                        Text(publicationStatusLabel(manga.status))
-                        if let year = manga.year {
-                            Text("· \(String(Int(year.int32Value)))")
+                        if showStatus {
+                            Text(publicationStatusLabel(manga.status))
+                            if metaYear != nil || metaRating != nil {
+                                Text("·")
+                            }
                         }
-                        if let details, let ratingValue = (details.average ?? details.rating)?.doubleValue {
-                            Text("·")
+                        if let metaYear {
+                            Text(metaYear)
+                            if metaRating != nil {
+                                Text("·")
+                            }
+                        }
+                        if let metaRating {
                             Image(systemName: "star.fill")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(BacalahColor.ember)
                                 .accessibilityHidden(true)
-                            Text(IosFormat.shared.decimal(value: ratingValue))
+                            Text(IosFormat.shared.decimal(value: metaRating))
                                 .foregroundStyle(BacalahColor.textPrimary)
                                 .monospacedDigit()
                         }
@@ -483,7 +495,7 @@ struct DetailsView: View {
         detailsScrollContainer {
             VStack(alignment: .leading, spacing: 0) {
                 headerSection(manga: manga, details: details, model: model)
-                chapterSearchBar(model: model)
+                chapterSearchRow(model: model)
             }
 
             Section {
@@ -508,6 +520,28 @@ struct DetailsView: View {
                 tabsBar(model: model)
             }
         }
+    }
+
+    private func chapterSearchRow(model: DetailsModel) -> some View {
+        HStack(spacing: 8) {
+            chapterSearchBar(model: model)
+                .frame(maxWidth: .infinity)
+            if model.rows.count > 1 {
+                Button {
+                    chaptersNewestFirst.toggle()
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(BacalahColor.textSecondary)
+                        .frame(width: 48, height: 48)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleStyle())
+                .accessibilityLabel(chaptersNewestFirst ? "Sort chapters: oldest first" : "Sort chapters: newest first")
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
     }
 
     private func chapterSearchBar(model: DetailsModel) -> some View {
@@ -541,9 +575,8 @@ struct DetailsView: View {
         .padding(.leading, 16)
         .padding(.trailing, model.query.isEmpty ? 16 : 0)
         .frame(minHeight: 48)
+        .frame(maxWidth: .infinity)
         .background(BacalahColor.ink800, in: Capsule())
-        .padding(.horizontal, 20)
-        .padding(.vertical, 8)
     }
 
     private var updatingIndicator: some View {
@@ -562,7 +595,8 @@ struct DetailsView: View {
 
     @ViewBuilder
     private func chapterRowsList(model: DetailsModel) -> some View {
-        if model.displayedRows.isEmpty && !model.chaptersUpdating {
+        let visibleRows = chaptersNewestFirst ? Array(model.displayedRows.reversed()) : model.displayedRows
+        if visibleRows.isEmpty && !model.chaptersUpdating {
             Text(model.rows.isEmpty
                  ? "No chapters for this language yet"
                  : "No chapters match \"\(model.query.trimmingCharacters(in: .whitespacesAndNewlines))\"")
@@ -573,7 +607,7 @@ struct DetailsView: View {
                 .padding(.top, 32)
         } else {
             VStack(alignment: .leading, spacing: 16) {
-                ForEach(Array(model.displayedRows.enumerated()), id: \.offset) { _, row in
+                ForEach(Array(visibleRows.enumerated()), id: \.offset) { _, row in
                     DetailsChapterRow(
                         row: row,
                         model: model,
@@ -1018,7 +1052,7 @@ struct DetailsView: View {
                         .font(BacalahFont.body)
                         .foregroundStyle(BacalahColor.textPrimary)
                         .lineLimit(2)
-                    Text("\(Int(chapter.pages)) pages · \(IosFormat.shared.date(epochMillis: chapter.publishAtMillis))")
+                    Text("\(IosFormat.shared.pagesLabel(pages: Int32(chapter.pages))) · \(IosFormat.shared.date(epochMillis: chapter.publishAtMillis))")
                         .font(BacalahFont.caption)
                         .foregroundStyle(BacalahColor.textSecondary)
                         .lineLimit(1)
@@ -1200,7 +1234,7 @@ private struct DetailsChapterRow: View {
         let names = chosen.groups.map { $0.name }.filter { !$0.isEmpty }.joined(separator: ", ")
         let groupText = names.isEmpty ? "Unknown group" : names
         let lead = row.chapters.count > 1 ? "\(row.chapters.count) groups" : groupText
-        return "\(lead) · \(Int(chosen.pages)) pages · \(IosFormat.shared.date(epochMillis: chosen.publishAtMillis))"
+        return "\(lead) · \(IosFormat.shared.pagesLabel(pages: Int32(chosen.pages))) · \(IosFormat.shared.date(epochMillis: chosen.publishAtMillis))"
     }
 
     @ViewBuilder

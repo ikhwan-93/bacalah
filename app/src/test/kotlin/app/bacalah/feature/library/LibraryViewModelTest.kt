@@ -187,16 +187,25 @@ class LibraryViewModelTest {
                     List(14) { dl(DownloadState.COMPLETED) },
             ),
         )
-        assertEquals("No downloads yet", downloadSummary(listOf(dl(DownloadState.PAUSED))))
-        assertEquals("No downloads yet", downloadSummary(listOf(dl(DownloadState.PAUSED), dl(DownloadState.FAILED))))
+        assertEquals("1 paused", downloadSummary(listOf(dl(DownloadState.PAUSED))))
+        assertEquals("1 paused · 1 failed", downloadSummary(listOf(dl(DownloadState.PAUSED), dl(DownloadState.FAILED))))
         assertEquals("3 saved", downloadSummary(List(3) { dl(DownloadState.COMPLETED) }))
         assertEquals(
-            "3 saved",
+            "1 paused · 3 saved",
             downloadSummary(listOf(dl(DownloadState.PAUSED)) + List(3) { dl(DownloadState.COMPLETED) }),
         )
         assertEquals(
-            "1 downloading · 0 saved",
+            "1 downloading",
             downloadSummary(listOf(dl(DownloadState.QUEUED))),
+        )
+        assertEquals("2 paused", downloadSummary(List(2) { dl(DownloadState.PAUSED) }))
+        assertEquals("1 failed", downloadSummary(listOf(dl(DownloadState.FAILED))))
+        assertEquals(
+            "1 downloading · 1 paused · 2 saved",
+            downloadSummary(
+                listOf(dl(DownloadState.DOWNLOADING), dl(DownloadState.PAUSED)) +
+                    List(2) { dl(DownloadState.COMPLETED) },
+            ),
         )
     }
 

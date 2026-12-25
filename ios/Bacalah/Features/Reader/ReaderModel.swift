@@ -297,6 +297,10 @@ final class ReaderModel {
         loadPageIfNeeded(anchor + 1)
         loadPageIfNeeded(anchor - 1)
         loadPageIfNeeded(anchor + 2)
+        if direction == ReadingDirection.vertical {
+            loadPageIfNeeded(anchor + 3)
+            loadPageIfNeeded(anchor + 4)
+        }
     }
 
     private func requestPrefetchIfNeeded(from index: Int) {

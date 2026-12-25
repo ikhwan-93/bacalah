@@ -39,6 +39,7 @@ interface MangaDexApi {
      */
     suspend fun latestChapters(chapterIds: List<ChapterId>, language: String, limit: Int): List<Chapter>
 
+    /** Searches manga matching [filters], ordered by popularity (`order[followedCount]=desc`). */
     suspend fun search(filters: MangaSearchFilters, policy: ContentPolicy, offset: Int, limit: Int): MangaPage
 
     /**

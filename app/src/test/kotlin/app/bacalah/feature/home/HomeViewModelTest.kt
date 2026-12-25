@@ -25,6 +25,7 @@ import com.russhwolf.settings.MapSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -147,6 +148,32 @@ class HomeViewModelTest {
         assertEquals(1, vm.state.value.latest.size)
         assertTrue(api.policies.last().languages.contains("id"))
         assertNull(vm.state.value.latestError)
+    }
+
+    @Test
+    fun pullRefreshSignalsFlagLifecycleAndKeepsExistingContentVisible() = runBlocking {
+        api.popularPages[0] = MangaPage(listOf(manga("m1")), offset = 0, total = 1)
+        api.latestPages[0] = MangaPage(listOf(manga("m1")), offset = 0, total = 1)
+        val vm = HomeViewModel(home, history, settings)
+        awaitTrue { !vm.state.value.popularLoading && !vm.state.value.latestLoading }
+        assertFalse(vm.pullRefreshing.value)
+
+        val flagEvents = mutableListOf<Boolean>()
+        val collectJob = launch(Dispatchers.Main) {
+            vm.pullRefreshing.collect { flagEvents += it }
+        }
+        try {
+            vm.refreshFromPull()
+            awaitTrue { flagEvents.contains(true) && !vm.pullRefreshing.value }
+
+            assertEquals(listOf(false, true, false), flagEvents)
+            assertEquals(listOf(MangaId("m1")), vm.state.value.popular.map { it.id })
+            assertEquals(listOf(MangaId("m1")), vm.state.value.latest.map { it.manga.id })
+            assertFalse(vm.state.value.popularLoading)
+            assertFalse(vm.state.value.latestLoading)
+        } finally {
+            collectJob.cancel()
+        }
     }
 
     private suspend fun awaitTrue(timeoutMs: Long = 5_000, predicate: () -> Boolean) {

@@ -2,6 +2,20 @@ import SwiftUI
 import UIKit
 import Core
 
+private struct VerticalFramesPreferenceKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] { [:] }
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+private struct VerticalViewportMidYPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat { 0 }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 /// Full-screen reader presented above the tabs. No chrome on entry; pages load from local `ReaderRepository` files.
 struct ReaderView: View {
     let api: IosApi
@@ -21,6 +35,8 @@ struct ReaderView: View {
     @State private var verticalScrollRequest: Int? = nil
     @State private var visibleVerticalID: Int? = nil
     @State private var verticalPositioned = false
+    @State private var verticalFrames: [Int: CGRect] = [:]
+    @State private var verticalViewportMidY: CGFloat = 0
     @State private var zoomResetToken = 0
 
     init(api: IosApi, target: ReaderTarget, onClose: @escaping () -> Void) {
@@ -386,6 +402,16 @@ struct ReaderView: View {
                     ForEach(0..<model.pageCount, id: \.self) { index in
                         verticalSlot(forReading: index)
                             .id(index)
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear
+                                        .preference(
+                                            key: VerticalFramesPreferenceKey.self,
+                                            value: [index: geo.frame(in: .named("verticalReaderSpace"))]
+                                        )
+                                        .allowsHitTesting(false)
+                                }
+                            )
                     }
                     endCard
                         .id(model.pageCount)
@@ -395,18 +421,35 @@ struct ReaderView: View {
                 }
                 .scrollTargetLayout()
             }
+            .coordinateSpace(name: "verticalReaderSpace")
             .scrollPosition(id: $visibleVerticalID)
             .scrollIndicators(.hidden)
             .background(BacalahColor.ink950)
             .ignoresSafeArea()
+            .overlay(
+                GeometryReader { geo in
+                    Color.clear
+                        .preference(
+                            key: VerticalViewportMidYPreferenceKey.self,
+                            value: geo.frame(in: .named("verticalReaderSpace")).midY
+                        )
+                        .allowsHitTesting(false)
+                }
+                .allowsHitTesting(false)
+            )
             .onAppear {
                 jumpToVerticalStart(proxy: proxy)
             }
-            .onChange(of: visibleVerticalID) { _, newValue in
-                guard verticalPositioned, model.direction == ReadingDirection.vertical else { return }
-                if let index = newValue, index >= 0, index <= model.pageCount, index != model.currentPage {
-                    model.onPageSettled(index)
-                }
+            .onPreferenceChange(VerticalFramesPreferenceKey.self) { frames in
+                verticalFrames = frames
+                updateVerticalCentrePage()
+            }
+            .onPreferenceChange(VerticalViewportMidYPreferenceKey.self) { midY in
+                verticalViewportMidY = midY
+                updateVerticalCentrePage()
+            }
+            .onChange(of: verticalPositioned) { _, positioned in
+                if positioned { updateVerticalCentrePage() }
             }
             .onChange(of: verticalScrollRequest) { _, requested in
                 guard let target = requested else { return }
@@ -423,11 +466,39 @@ struct ReaderView: View {
         }
     }
 
+    /// Picks the page covering the viewport centre (nearest page centre if mid-point lands in a gap) and records it.
+    /// Gated on `verticalPositioned` so initial restore can never be overwritten before the jump to the saved page lands.
+    private func updateVerticalCentrePage() {
+        guard verticalPositioned,
+              model.direction == ReadingDirection.vertical,
+              model.phase == .ready,
+              model.pageCount > 0 else { return }
+        let midY = verticalViewportMidY
+        var centreMatch: Int? = nil
+        var nearestIndex: Int? = nil
+        var nearestDistance: CGFloat = .greatestFiniteMagnitude
+        for (index, rect) in verticalFrames {
+            guard index >= 0, index < model.pageCount else { continue }
+            if rect.minY <= midY && midY <= rect.maxY {
+                centreMatch = centreMatch.map { min($0, index) } ?? index
+            }
+            let distance = abs(rect.midY - midY)
+            if distance < nearestDistance {
+                nearestDistance = distance
+                nearestIndex = index
+            }
+        }
+        let target = centreMatch ?? nearestIndex
+        guard let target, target != model.currentPage else { return }
+        model.onPageSettled(target)
+    }
+
     /// Non-animated jump to `model.currentPage` on vertical entry or start-page resolution. Keeps
-    /// `visibleVerticalID` gated (`verticalPositioned == false`) until the jump lands so the initial
-    /// item-0 anchor can never call `onPageSettled(0)` and overwrite saved progress.
+    /// `verticalPositioned` false until the jump lands so the initial item-0 layout can never call
+    /// `onPageSettled(0)` and overwrite saved progress.
     private func jumpToVerticalStart(proxy: ScrollViewProxy) {
         verticalPositioned = false
+        verticalFrames = [:]
         let target = min(max(model.currentPage, 0), max(model.pageCount, 0))
         visibleVerticalID = target
         DispatchQueue.main.async {

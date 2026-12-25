@@ -42,10 +42,14 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,6 +93,7 @@ import app.bacalah.ui.theme.LocalReducedMotion
 import app.bacalah.ui.theme.Motion
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     container: AppContainer,
@@ -105,6 +110,7 @@ fun HomeScreen(
         },
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val pullRefreshing by viewModel.pullRefreshing.collectAsStateWithLifecycle()
     val reducedMotion = LocalReducedMotion.current
     val coverTransitionKeyState = LocalCoverTransitionKey.current
     val lazyListState = rememberLazyListState()
@@ -140,6 +146,22 @@ fun HomeScreen(
             )
         }
 
+        val pullRefreshState = rememberPullToRefreshState()
+        PullToRefreshBox(
+            isRefreshing = pullRefreshing,
+            onRefresh = viewModel::refreshFromPull,
+            modifier = Modifier.fillMaxSize(),
+            state = pullRefreshState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullRefreshState,
+                    isRefreshing = pullRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    containerColor = BacalahColors.Ink900,
+                    color = BacalahColors.Ember,
+                )
+            },
+        ) {
         LazyColumn(
             state = lazyListState,
             modifier = Modifier.fillMaxSize(),
@@ -312,6 +334,7 @@ fun HomeScreen(
                     )
                 }
             }
+        }
         }
     }
 }

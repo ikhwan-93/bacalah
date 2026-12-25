@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,7 +69,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,6 +109,7 @@ import app.bacalah.core.model.Chapter
 import app.bacalah.core.model.ChapterId
 import app.bacalah.core.model.ChapterRow
 import app.bacalah.core.model.MangaId
+import app.bacalah.core.model.PublicationStatus
 import app.bacalah.core.model.ReadingDirection
 import app.bacalah.core.model.ReadingStatus
 import app.bacalah.ui.LocalCoverTransitionKey
@@ -156,6 +162,15 @@ fun DetailsScreen(
     val listState = rememberLazyListState()
     var selectedTab by rememberSaveable(mangaId.value) { mutableStateOf(0) }
     var descriptionExpanded by rememberSaveable(mangaId.value) { mutableStateOf(false) }
+    var chaptersNewestFirst by rememberSaveable(mangaId.value) { mutableStateOf(false) }
+    var userPull by remember { mutableStateOf(false) }
+    val displayedRows = remember(state.filteredRows, chaptersNewestFirst) {
+        displayedChapterRows(state.filteredRows, chaptersNewestFirst)
+    }
+
+    LaunchedEffect(userPull, state.chaptersUpdating) {
+        if (userPull && !state.chaptersUpdating) userPull = false
+    }
 
     val topBarDp = WindowInsets.statusBars.getTop(LocalDensity.current).let { px ->
         with(LocalDensity.current) { (px + 56.dp.roundToPx()).toDp() }
@@ -201,6 +216,25 @@ fun DetailsScreen(
                 .fillMaxSize()
                 .padding(top = topBarDp),
         ) {
+            val pullRefreshState = rememberPullToRefreshState()
+            PullToRefreshBox(
+                isRefreshing = userPull && state.chaptersUpdating && state.rows.isNotEmpty(),
+                onRefresh = {
+                    userPull = true
+                    viewModel.retryChapters()
+                },
+                modifier = Modifier.fillMaxSize(),
+                state = pullRefreshState,
+                indicator = {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullRefreshState,
+                        isRefreshing = userPull && state.chaptersUpdating && state.rows.isNotEmpty(),
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        containerColor = BacalahColors.Ink900,
+                        color = BacalahColors.Ember,
+                    )
+                },
+            ) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -231,7 +265,15 @@ fun DetailsScreen(
                                     mangaTitle = displayManga.title,
                                     authors = displayManga.authors,
                                     artists = displayManga.artists,
-                                    statusLabel = displayManga.status.displayName(),
+                                    statusLabel = if (
+                                        displayManga.status == PublicationStatus.UNKNOWN &&
+                                            displayManga.year == null &&
+                                            state.details == null
+                                    ) {
+                                        null
+                                    } else {
+                                        displayManga.status.displayName()
+                                    },
                                     year = displayManga.year,
                                     score = stats?.average ?: stats?.rating,
                                     tags = displayManga.tags
@@ -277,13 +319,35 @@ fun DetailsScreen(
 
                     if (selectedTab == 0) {
                         item(key = "chapter_search") {
-                            ChapterSearchField(
-                                query = state.chapterQuery,
-                                onQueryChange = viewModel::setChapterQuery,
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp, vertical = 8.dp),
-                            )
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ChapterSearchField(
+                                    query = state.chapterQuery,
+                                    onQueryChange = viewModel::setChapterQuery,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (state.rows.size > 1) {
+                                    IconButton(
+                                        onClick = { chaptersNewestFirst = !chaptersNewestFirst },
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SwapVert,
+                                            contentDescription = if (chaptersNewestFirst) {
+                                                "Sort chapters: oldest first"
+                                            } else {
+                                                "Sort chapters: newest first"
+                                            },
+                                            tint = BacalahColors.TextSecondary,
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         if (state.chaptersUpdating && state.rows.isNotEmpty()) {
@@ -334,7 +398,7 @@ fun DetailsScreen(
                             }
                         } else {
                             items(
-                                items = state.filteredRows,
+                                items = displayedRows,
                                 key = { row -> "chapter_${row.volume}_${row.number}_${row.title}" },
                             ) { row ->
                                 ChapterListItem(
@@ -393,6 +457,7 @@ fun DetailsScreen(
                 }
             }
             }
+        }
 
         // Always-visible top glass controls; back stays reachable on loading and error states.
         Column(
@@ -688,7 +753,7 @@ private fun HeaderContent(
     mangaTitle: String,
     authors: List<String>,
     artists: List<String>,
-    statusLabel: String,
+    statusLabel: String?,
     year: Int?,
     score: Double?,
     tags: List<String>,
@@ -748,29 +813,31 @@ private fun HeaderContent(
                     MetaIconLine(icon = Icons.Rounded.BrushIcon, text = cleanArtists.joinToString(", "))
                     Spacer(modifier = Modifier.height(4.dp))
                 }
-                val metaText = buildString {
-                    append(statusLabel)
-                    if (year != null) append(" · $year")
-                    if (score != null) append(" · ★ ${Labels.decimal(score)}")
-                }
-                val starIndex = metaText.indexOf('★')
-                Text(
-                    text = buildAnnotatedString {
-                        if (starIndex >= 0) {
-                            append(metaText.substring(0, starIndex))
-                            withStyle(androidx.compose.ui.text.SpanStyle(color = BacalahColors.Ember)) {
-                                append('★')
+                val metaText = buildList {
+                    statusLabel?.let { add(it) }
+                    year?.let { add(it.toString()) }
+                    score?.let { add("★ ${Labels.decimal(it)}") }
+                }.joinToString(" · ")
+                if (metaText.isNotEmpty()) {
+                    val starIndex = metaText.indexOf('★')
+                    Text(
+                        text = buildAnnotatedString {
+                            if (starIndex >= 0) {
+                                append(metaText.substring(0, starIndex))
+                                withStyle(androidx.compose.ui.text.SpanStyle(color = BacalahColors.Ember)) {
+                                    append('★')
+                                }
+                                append(metaText.substring(starIndex + 1))
+                            } else {
+                                append(metaText)
                             }
-                            append(metaText.substring(starIndex + 1))
-                        } else {
-                            append(metaText)
-                        }
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = BacalahColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BacalahColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (tags.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     FlowRow(
@@ -1022,7 +1089,7 @@ private fun ChapterListItem(
         ?.joinToString(", ")
         ?: "Unknown group"
     val metaLine = if (metaChapter != null) {
-        "$groupLabel · ${metaChapter.pages} pages · ${Labels.date(metaChapter.publishAt)}"
+        "$groupLabel · ${Labels.pagesLabel(metaChapter.pages)} · ${Labels.date(metaChapter.publishAt)}"
     } else {
         groupLabel
     }
@@ -1519,7 +1586,7 @@ private fun ChapterOptionsSheet(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${version.pages} pages · ${Labels.date(version.publishAt)}",
+                                text = "${Labels.pagesLabel(version.pages)} · ${Labels.date(version.publishAt)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = BacalahColors.TextSecondary,
                             )

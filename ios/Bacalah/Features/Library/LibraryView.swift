@@ -7,7 +7,7 @@ private struct StatusSheetTarget: Identifiable {
 }
 
 /// Library tab root: title, local status filter chips, the Downloads entry row and a two-column cover grid with
-/// zoom-to-details transitions and a status/remove sheet. Switches its body to the downloads list in place.
+/// zoom-to-details transitions and a status/remove sheet. Pushes Downloads onto the Library navigation stack.
 struct LibraryView: View {
     let api: IosApi
     let router: Router
@@ -25,11 +25,7 @@ struct LibraryView: View {
     var body: some View {
         ZStack {
             BacalahColor.ink950.ignoresSafeArea()
-            if model.showDownloads {
-                DownloadsListView(model: model, showsBackToLibrary: true)
-            } else {
-                libraryBody
-            }
+            libraryBody
         }
         .toolbar(.hidden, for: .navigationBar)
         .task { await model.start() }
@@ -89,18 +85,16 @@ struct LibraryView: View {
     }
 
     private var downloadsSummary: String {
-        let downloading = model.downloads.filter {
-            $0.state == DownloadState.queued || $0.state == DownloadState.downloading
-        }.count
-        let saved = model.downloads.filter { $0.state == DownloadState.completed }.count
-        if downloading == 0 && saved == 0 { return "No downloads yet" }
-        if downloading == 0 { return "\(saved) saved" }
-        return "\(downloading) downloading · \(saved) saved"
+        let d = model.downloads.filter { $0.state == DownloadState.queued || $0.state == DownloadState.downloading }.count
+        let p = model.downloads.filter { $0.state == DownloadState.paused }.count
+        let f = model.downloads.filter { $0.state == DownloadState.failed }.count
+        let s = model.downloads.filter { $0.state == DownloadState.completed }.count
+        return IosFormat.shared.downloadSummary(downloading: Int32(d), paused: Int32(p), failed: Int32(f), saved: Int32(s), total: Int32(model.downloads.count))
     }
 
     private var downloadsEntryRow: some View {
         Button {
-            model.setShowDownloads(true)
+            router.libraryPath.append(.downloads)
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.down.circle")
