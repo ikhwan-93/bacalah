@@ -72,7 +72,7 @@ class KtorMangaDexApi(
         offset: Int,
         limit: Int,
     ): MangaPage = mangaPage("/manga", policy, offset, limit) {
-        add("order[followedCount]", "desc")
+        add("order[${filters.sort.orderKey}]", filters.sort.orderDir)
         if (filters.title.isNotBlank()) add("title", filters.title)
         addAll("status[]", filters.status.map { it.wire })
         addAll("includedTags[]", filters.includedTags)

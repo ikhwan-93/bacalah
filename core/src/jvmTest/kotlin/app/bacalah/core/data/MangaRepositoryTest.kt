@@ -14,10 +14,12 @@ import app.bacalah.core.model.MangaStatistics
 import app.bacalah.core.model.PublicationStatus
 import app.bacalah.core.model.ReadingDirection
 import app.bacalah.core.model.ScanlationGroup
+import app.bacalah.core.model.Tag
 import app.bacalah.core.network.MangaDexException
 import app.bacalah.core.network.MangaDexJson
 import app.bacalah.core.testDb
 import app.bacalah.core.testSettings
+import com.russhwolf.settings.MapSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -311,6 +313,56 @@ class MangaRepositoryTest {
         assertEquals(ContentRating.SUGGESTIVE, stored.contentRating)
         assertNull(repository.storedManga(MangaId("missing")))
         assertTrue(fake.mangaCalls.isEmpty())
+    }
+
+    @Test fun details_caches_rich_metadata_for_offline_stored_manga_across_restart() = runTest {
+        val db = testDb()
+        val mapSettings = MapSettings()
+        val settings = SettingsRepository(mapSettings)
+        val fake = FakeMangaDexApi()
+        val rich = manga(id = "manga-1", title = "Prisoner", contentRating = ContentRating.SUGGESTIVE).copy(
+            altTitles = listOf("Alternative Title"),
+            description = "A long description for offline details.",
+            tags = listOf(Tag("tag-1", "Drama", "genre"), Tag("tag-2", "Seinen", "demographic")),
+            status = PublicationStatus.HIATUS,
+            year = 2023,
+            originalLanguage = "ko",
+            availableLanguages = listOf("en", "fr"),
+            lastVolume = "12",
+            lastChapter = "108",
+            latestUploadedChapterId = "chapter-108",
+        )
+        fake.mangaResults += listOf(rich)
+        val repository = MangaRepository(fake, db, settings)
+
+        repository.details(mangaId)
+
+        // Simulate a cold offline restart: fresh repository and fresh settings wrapper over the same store.
+        val offlineFake = FakeMangaDexApi().apply { failure = MangaDexException.Network(null) }
+        val offlineRepository = MangaRepository(offlineFake, db, SettingsRepository(mapSettings))
+        val stored = offlineRepository.storedManga(mangaId)
+
+        assertEquals(rich, stored)
+        assertEquals(offlineRepository.storedManga(MangaId("missing")), null)
+        assertTrue(offlineFake.mangaCalls.isEmpty())
+    }
+
+    @Test fun stored_manga_falls_back_to_stub_row_when_metadata_cache_is_corrupt() = runTest {
+        val db = testDb()
+        val mapSettings = MapSettings()
+        val settings = SettingsRepository(mapSettings)
+        val fake = FakeMangaDexApi()
+        val repository = MangaRepository(fake, db, settings)
+        fake.mangaResults += listOf(manga(id = "manga-1", title = "Prisoner", contentRating = ContentRating.SUGGESTIVE))
+        repository.details(mangaId)
+
+        mapSettings.putString("manga_meta_manga-1", "{not valid json")
+
+        val stored = assertNotNull(repository.storedManga(mangaId))
+        assertEquals("Prisoner", stored.title)
+        assertEquals(PublicationStatus.UNKNOWN, stored.status)
+        assertEquals(emptyList(), stored.tags)
+        assertEquals(null, stored.description)
     }
 
     @Test fun details_returns_manga_with_fallback_statistics_when_statistics_fail() = runTest {

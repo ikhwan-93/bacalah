@@ -171,6 +171,49 @@ extension View {
     }
 }
 
+@MainActor
+private final class ScreenAwakeCenter {
+    static let shared = ScreenAwakeCenter()
+    private var count = 0
+
+    func retain() {
+        count += 1
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+
+    func release() {
+        count = max(0, count - 1)
+        UIApplication.shared.isIdleTimerDisabled = count > 0
+    }
+}
+
+private struct KeepScreenAwakeModifier: ViewModifier {
+    @State private var holding = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                if !holding {
+                    holding = true
+                    ScreenAwakeCenter.shared.retain()
+                }
+            }
+            .onDisappear {
+                if holding {
+                    holding = false
+                    ScreenAwakeCenter.shared.release()
+                }
+            }
+    }
+}
+
+extension View {
+    /// Keeps the screen awake while this view is on screen; ref-counted across overlapping covers.
+    func keepScreenAwake() -> some View {
+        modifier(KeepScreenAwakeModifier())
+    }
+}
+
 /// Sentence-case section heading at Headline size.
 struct SectionHeading: View {
     let text: String

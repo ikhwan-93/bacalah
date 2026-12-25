@@ -2,6 +2,7 @@ package app.bacalah.core.data
 
 import app.bacalah.core.model.MangaPage
 import app.bacalah.core.model.PublicationStatus
+import app.bacalah.core.model.SearchSort
 import app.bacalah.core.model.Tag
 import app.bacalah.core.network.MangaDexApi
 import app.bacalah.core.network.MangaSearchFilters
@@ -13,6 +14,7 @@ data class SearchFilters(
     val excludedGenres: List<String> = emptyList(),
     val year: Int? = null,
     val demographics: List<String> = emptyList(),
+    val sort: SearchSort = SearchSort.MOST_FOLLOWED,
 )
 
 /** Searches MangaDex with the active content policy and caches the tag list for one hour. */
@@ -34,6 +36,7 @@ class SearchRepository internal constructor(
             excludedTags = filters.excludedGenres,
             year = filters.year,
             demographics = filters.demographics,
+            sort = filters.sort,
         )
         return api.search(apiFilters, policy, offset, PAGE_SIZE)
     }

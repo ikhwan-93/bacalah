@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -170,7 +169,8 @@ fun ReaderScreen(
     val context = LocalContext.current
     val reducedMotion = LocalReducedMotion.current
 
-    // Sticky immersive mode: hide system bars while reading and restore them on exit; keep screen awake.
+    // Sticky immersive mode: hide system bars while reading and restore them on exit.
+    // Keep-screen-on is owned at the NavHost route level in BacalahApp.
     val activity = remember(context) { context.findHostActivity() }
     val view = LocalView.current
     DisposableEffect(activity, view) {
@@ -180,9 +180,7 @@ fun ReaderScreen(
             c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             c.hide(WindowInsetsCompat.Type.systemBars())
         }
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }

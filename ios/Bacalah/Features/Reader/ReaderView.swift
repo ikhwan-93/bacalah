@@ -67,16 +67,13 @@ struct ReaderView: View {
             }
         }
         .statusBarHidden(true)
+        .keepScreenAwake()
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
         .animation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.spatial, value: model.chromeVisible)
         .animation(reduceMotion ? BacalahMotion.reduced : BacalahMotion.effects, value: model.chapterToastVisible)
         .task { await model.start() }
-        .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
-        }
         .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
             model.saveProgress(model.currentPage)
             model.stop()
             pillTask?.cancel()

@@ -162,10 +162,9 @@ fun DetailsScreen(
     val listState = rememberLazyListState()
     var selectedTab by rememberSaveable(mangaId.value) { mutableStateOf(0) }
     var descriptionExpanded by rememberSaveable(mangaId.value) { mutableStateOf(false) }
-    var chaptersNewestFirst by rememberSaveable(mangaId.value) { mutableStateOf(false) }
     var userPull by remember { mutableStateOf(false) }
-    val displayedRows = remember(state.filteredRows, chaptersNewestFirst) {
-        displayedChapterRows(state.filteredRows, chaptersNewestFirst)
+    val displayedRows = remember(state.filteredRows, state.chapterNewestFirst) {
+        displayedChapterRows(state.filteredRows, state.chapterNewestFirst)
     }
 
     LaunchedEffect(userPull, state.chaptersUpdating) {
@@ -333,12 +332,12 @@ fun DetailsScreen(
                                 )
                                 if (state.rows.size > 1) {
                                     IconButton(
-                                        onClick = { chaptersNewestFirst = !chaptersNewestFirst },
+                                        onClick = { viewModel.toggleChapterNewestFirst() },
                                         modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.SwapVert,
-                                            contentDescription = if (chaptersNewestFirst) {
+                                            contentDescription = if (state.chapterNewestFirst) {
                                                 "Sort chapters: oldest first"
                                             } else {
                                                 "Sort chapters: newest first"

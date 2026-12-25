@@ -10,7 +10,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 
 class SettingsRepositoryTest {
@@ -21,8 +25,53 @@ class SettingsRepositoryTest {
         assertFalse(repository.showAdultContent.first())
         assertFalse(repository.dataSaver.first())
         assertEquals(ReadingDirection.RIGHT_TO_LEFT, repository.readingDirection.first())
+        assertFalse(repository.chapterNewestFirst.first())
         assertEquals(emptyList(), repository.preferredGroups.first())
         assertEquals(ContentPolicy.DEFAULT, repository.contentPolicy.first())
+    }
+
+    @Test fun chapter_newest_first_persists_across_instances_and_updates_flow_collectors() = runTest {
+        val settings = MapSettings()
+        val repository = SettingsRepository(settings)
+        val emissions = async(start = CoroutineStart.UNDISPATCHED) {
+            repository.chapterNewestFirst.take(2).toList()
+        }
+
+        repository.setChapterNewestFirst(true)
+
+        assertEquals(listOf(false, true), emissions.await())
+        assertTrue(repository.chapterNewestFirst.first())
+        assertTrue(SettingsRepository(settings).chapterNewestFirst.first())
+
+        repository.setChapterNewestFirst(false)
+        assertFalse(SettingsRepository(settings).chapterNewestFirst.first())
+    }
+
+    @Test fun manga_meta_cache_keeps_100_most_recent_ids_and_evicts_oldest_entries() = runTest {
+        val settings = MapSettings()
+        val repository = SettingsRepository(settings)
+
+        repeat(105) { index ->
+            repository.putCachedMangaMetaJson("manga-$index", """{"index":$index}""")
+        }
+
+        assertEquals("""{"index":104}""", repository.cachedMangaMetaJson("manga-104"))
+        assertEquals("""{"index":5}""", repository.cachedMangaMetaJson("manga-5"))
+        assertEquals(null, repository.cachedMangaMetaJson("manga-4"))
+        assertEquals(null, repository.cachedMangaMetaJson("manga-0"))
+
+        val ids = settings.getStringOrNull("manga_meta_ids").orEmpty().split(',')
+        assertEquals(100, ids.size)
+        assertEquals("manga-104", ids.first())
+        assertEquals("manga-5", ids.last())
+
+        // Refreshing an existing entry moves it to the front without evicting another entry.
+        repository.putCachedMangaMetaJson("manga-5", """{"index":"updated"}""")
+        val refreshedIds = settings.getStringOrNull("manga_meta_ids").orEmpty().split(',')
+        assertEquals(100, refreshedIds.size)
+        assertEquals("manga-5", refreshedIds.first())
+        assertEquals("manga-104", refreshedIds[1])
+        assertEquals(null, repository.cachedMangaMetaJson("manga-4"))
     }
 
     @Test fun adult_content_adds_all_ratings_to_policy() = runTest {

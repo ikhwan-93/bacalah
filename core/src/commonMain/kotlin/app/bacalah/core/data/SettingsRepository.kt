@@ -8,6 +8,8 @@ import com.russhwolf.settings.Settings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -19,6 +21,8 @@ class SettingsRepository(private val settings: Settings) {
     private val languageState = MutableStateFlow(settings.getStringOrNull(KEY_LANGUAGE) ?: DEFAULT_LANGUAGE)
     private val showAdultContentState = MutableStateFlow(settings.getBoolean(KEY_SHOW_ADULT_CONTENT, false))
     private val dataSaverState = MutableStateFlow(settings.getBoolean(KEY_DATA_SAVER, false))
+    private val chapterNewestFirstState = MutableStateFlow(settings.getBoolean(KEY_CHAPTER_NEWEST_FIRST, false))
+    private val mangaMetaMutex = Mutex()
     private val readingDirectionState = MutableStateFlow(readReadingDirection())
     private val preferredGroupsState = MutableStateFlow(readPreferredGroups())
     private val preferredGroupNamesState = MutableStateFlow(readPreferredGroupNames())
@@ -26,6 +30,7 @@ class SettingsRepository(private val settings: Settings) {
     val language: Flow<String> = languageState
     val showAdultContent: Flow<Boolean> = showAdultContentState
     val dataSaver: Flow<Boolean> = dataSaverState
+    val chapterNewestFirst: Flow<Boolean> = chapterNewestFirstState
     val readingDirection: Flow<ReadingDirection> = readingDirectionState
     val preferredGroups: Flow<List<GroupId>> = preferredGroupsState
     val preferredGroupsWithNames: Flow<List<PreferredGroup>> =
@@ -51,6 +56,27 @@ class SettingsRepository(private val settings: Settings) {
     suspend fun setDataSaver(value: Boolean) {
         settings.putBoolean(KEY_DATA_SAVER, value)
         dataSaverState.value = value
+    }
+
+    suspend fun setChapterNewestFirst(value: Boolean) {
+        settings.putBoolean(KEY_CHAPTER_NEWEST_FIRST, value)
+        chapterNewestFirstState.value = value
+    }
+
+    fun cachedMangaMetaJson(id: String): String? = settings.getStringOrNull("manga_meta_" + id)
+
+    suspend fun putCachedMangaMetaJson(id: String, json: String) {
+        mangaMetaMutex.withLock {
+            settings.putString("manga_meta_" + id, json)
+            val current = (settings.getStringOrNull(KEY_MANGA_META_IDS) ?: "")
+                .split(',')
+                .filter { it.isNotEmpty() && it != id }
+            val updated = (listOf(id) + current).take(MAX_CACHED_MANGA_META)
+            settings.putString(KEY_MANGA_META_IDS, updated.joinToString(","))
+            current.drop(MAX_CACHED_MANGA_META - 1).forEach { evictedId ->
+                settings.remove("manga_meta_" + evictedId)
+            }
+        }
     }
 
     suspend fun setReadingDirection(value: ReadingDirection) {
@@ -108,6 +134,9 @@ class SettingsRepository(private val settings: Settings) {
         const val KEY_LANGUAGE = "language"
         const val KEY_SHOW_ADULT_CONTENT = "show_adult_content"
         const val KEY_DATA_SAVER = "data_saver"
+        const val KEY_CHAPTER_NEWEST_FIRST = "chapter_newest_first"
+        const val KEY_MANGA_META_IDS = "manga_meta_ids"
+        const val MAX_CACHED_MANGA_META = 100
         const val KEY_READING_DIRECTION = "reading_direction"
         const val KEY_PREFERRED_GROUPS = "preferred_groups"
         const val KEY_PREFERRED_GROUP_NAMES = "preferred_group_names"

@@ -1,5 +1,9 @@
 package app.bacalah.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -30,6 +34,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
@@ -40,6 +45,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination
@@ -104,6 +110,23 @@ fun BacalahApp(container: AppContainer) {
     val coverTransitionKey = remember { mutableStateOf("cover") }
     val density = LocalDensity.current
     val riseOffsetPx = with(density) { 12.dp.roundToPx() }
+
+    // Single owner of the Activity window's keep-screen-on flag: on for manga screens (Details, Reader), off elsewhere.
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    LaunchedEffect(currentDestination, activity) {
+        val keepAwake = currentDestination?.hasRoute<DetailsRoute>() == true ||
+            currentDestination?.hasRoute<ReaderRoute>() == true
+        activity?.window?.let { w ->
+            if (keepAwake) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+    DisposableEffect(activity) {
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     val tabEnter: () -> EnterTransition = {
         fadeIn(animationSpec = Motion.EffectsTween) +
@@ -284,6 +307,15 @@ fun BacalahApp(container: AppContainer) {
             }
         }
     }
+}
+
+private fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current != null) {
+        if (current is Activity) return current
+        current = (current as? ContextWrapper)?.baseContext
+    }
+    return null
 }
 
 private fun navigateToTab(navController: NavHostController, tab: TopLevelTab) {

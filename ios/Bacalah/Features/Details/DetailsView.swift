@@ -50,7 +50,6 @@ struct DetailsView: View {
 
     @State private var model: DetailsModel
     @State private var scrollOffset: CGFloat = 0
-    @State private var chaptersNewestFirst = false
     @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -72,6 +71,7 @@ struct DetailsView: View {
             topGlassBar(model: model)
         }
         .toolbar(.hidden, for: .navigationBar)
+        .keepScreenAwake()
         .task { await model.start() }
         .sheet(isPresented: $model.statusSheetOpen) {
             statusSheetContent(model: model)
@@ -528,7 +528,7 @@ struct DetailsView: View {
                 .frame(maxWidth: .infinity)
             if model.rows.count > 1 {
                 Button {
-                    chaptersNewestFirst.toggle()
+                    model.toggleChaptersNewestFirst()
                 } label: {
                     Image(systemName: "arrow.up.arrow.down")
                         .font(.system(size: 16, weight: .medium))
@@ -537,7 +537,7 @@ struct DetailsView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScaleStyle())
-                .accessibilityLabel(chaptersNewestFirst ? "Sort chapters: oldest first" : "Sort chapters: newest first")
+                .accessibilityLabel(model.chaptersNewestFirst ? "Sort chapters: oldest first" : "Sort chapters: newest first")
             }
         }
         .padding(.horizontal, 20)
@@ -595,7 +595,7 @@ struct DetailsView: View {
 
     @ViewBuilder
     private func chapterRowsList(model: DetailsModel) -> some View {
-        let visibleRows = chaptersNewestFirst ? Array(model.displayedRows.reversed()) : model.displayedRows
+        let visibleRows = model.chaptersNewestFirst ? Array(model.displayedRows.reversed()) : model.displayedRows
         if visibleRows.isEmpty && !model.chaptersUpdating {
             Text(model.rows.isEmpty
                  ? "No chapters for this language yet"

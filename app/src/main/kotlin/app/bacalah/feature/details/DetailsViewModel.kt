@@ -37,6 +37,7 @@ data class DetailsUiState(
     val rows: List<ChapterRow> = emptyList(),
     val filteredRows: List<ChapterRow> = emptyList(),
     val chapterQuery: String = "",
+    val chapterNewestFirst: Boolean = false,
     val chaptersUpdating: Boolean = true,
     val chaptersError: String? = null,
     val progress: Map<ChapterId, ReadingProgress> = emptyMap(),
@@ -111,6 +112,11 @@ class DetailsViewModel(
             }
         }
         viewModelScope.launch {
+            settings.chapterNewestFirst.collect { value ->
+                _state.update { it.copy(chapterNewestFirst = value) }
+            }
+        }
+        viewModelScope.launch {
             progress.readingDirection(mangaId).collect { direction ->
                 directionFlowEmitted = true
                 _state.update { it.copy(mangaDirection = direction) }
@@ -126,6 +132,10 @@ class DetailsViewModel(
 
     fun retryChapters() {
         observeChapters()
+    }
+
+    fun toggleChapterNewestFirst() {
+        viewModelScope.launch { settings.setChapterNewestFirst(!_state.value.chapterNewestFirst) }
     }
 
     fun setChapterQuery(query: String) {

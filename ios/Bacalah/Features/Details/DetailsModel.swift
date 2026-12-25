@@ -25,6 +25,7 @@ final class DetailsModel {
     var rows: [IosChapterRow] = []
     var chaptersUpdating = true
     var chaptersError: String? = nil
+    var chaptersNewestFirst = false
 
     var displayManga: IosManga? {
         details?.manga ?? storedManga
@@ -69,6 +70,9 @@ final class DetailsModel {
         }))
         bag.add(api.libraryContains(mangaId: mangaId, listener: FlowListeners.bool { [weak self] value in
             Task { @MainActor [weak self] in self?.inLibrary = value }
+        }))
+        bag.add(api.chapterNewestFirst(listener: FlowListeners.bool { [weak self] value in
+            Task { @MainActor [weak self] in self?.chaptersNewestFirst = value }
         }))
         bag.add(api.libraryEntries(listener: ArrayListener<IosLibraryEntry> { [weak self] items in
             Task { @MainActor [weak self] in
@@ -167,6 +171,14 @@ final class DetailsModel {
 
     func setQuery(_ value: String) {
         query = value
+    }
+
+    func toggleChaptersNewestFirst() {
+        let next = !chaptersNewestFirst
+        chaptersNewestFirst = next
+        Task { @MainActor [weak self] in
+            _ = try? await self?.api.setChapterNewestFirst(value: next)
+        }
     }
 
     func addToLibrary() async {

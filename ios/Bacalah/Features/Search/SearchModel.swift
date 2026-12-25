@@ -47,12 +47,15 @@ let searchDemographicOptions: [SearchDemographicOption] = [
 
 /// In-progress edits in the filter sheet; copied into `SearchModel.filters` only on "Show results".
 /// `genres` and `excludedGenres` hold MangaDex tag ID strings.
+let searchSortTokens = ["MOST_FOLLOWED", "LATEST_UPLOAD", "RATING", "YEAR", "RELEVANCE"]
+
 struct SearchFilterDraft: Equatable {
     var statuses: [PublicationStatus] = []
     var genres: [String] = []
     var excludedGenres: [String] = []
     var year: Int? = nil
     var demographics: [String] = []
+    var sortToken: String = "MOST_FOLLOWED"
 
     /// Number of non-empty filter groups: status, tags (include or exclude), year, demographics.
     var activeCount: Int {
@@ -71,6 +74,7 @@ struct SearchFilterDraft: Equatable {
             && lhs.excludedGenres == rhs.excludedGenres
             && lhs.year == rhs.year
             && lhs.demographics == rhs.demographics
+            && lhs.sortToken == rhs.sortToken
     }
 }
 
@@ -114,7 +118,7 @@ final class SearchModel {
     }
 
     private var isIdleQuery: Bool {
-        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filters.activeCount == 0
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filters.activeCount == 0 && filters.sortToken == "MOST_FOLLOWED"
     }
 
     func setQuery(_ value: String) {
@@ -205,6 +209,10 @@ final class SearchModel {
         draft.year = year
     }
 
+    func setDraftSort(_ token: String) {
+        draft.sortToken = token
+    }
+
     /// Neutral -> included (`genres`) -> excluded (`excludedGenres`) -> neutral.
     func cycleGenre(_ tagId: String) {
         if draft.genres.contains(tagId) {
@@ -291,7 +299,8 @@ final class SearchModel {
             excludedGenreIds: currentFilters.excludedGenres,
             year: currentFilters.year.map { KotlinInt(value: Int32($0)) },
             demographics: currentFilters.demographics,
-            offset: requestedOffset
+            offset: requestedOffset,
+            sortToken: currentFilters.sortToken
         )
 
         guard !Task.isCancelled, generation == myGeneration else { return }

@@ -10,6 +10,7 @@ import app.bacalah.core.model.MangaId
 import app.bacalah.core.model.MangaPage
 import app.bacalah.core.model.MangaStatistics
 import app.bacalah.core.model.PublicationStatus
+import app.bacalah.core.model.SearchSort
 import app.bacalah.core.model.Tag
 import app.bacalah.core.network.AtHomeServer
 import app.bacalah.core.network.MangaDexApi
@@ -264,6 +265,75 @@ class SearchViewModelTest {
         vm.submit()
         runCurrent()
         assertTrue(vm.state.value.hasMore)
+    }
+
+    @Test
+    fun nonDefaultSortAloneKeepsBadgeZeroAndAppliesDraftOnShowResults() = runTest(dispatcher) {
+        val vm = SearchViewModel(repository, settings)
+        runCurrent()
+        assertEquals(SearchSort.MOST_FOLLOWED, vm.state.value.filters.sort)
+        assertEquals(SearchSort.MOST_FOLLOWED, vm.state.value.draftFilters.sort)
+        assertEquals(SearchSort.entries.map { it.label }, listOf("Most followed", "Latest upload", "Rating", "Year", "Relevance"))
+
+        vm.openFilters()
+        vm.setDraftSort(SearchSort.RATING)
+        runCurrent()
+
+        // Draft-only until applied, exactly like Status/Year chips.
+        assertEquals(SearchSort.RATING, vm.state.value.draftFilters.sort)
+        assertEquals(SearchSort.MOST_FOLLOWED, vm.state.value.filters.sort)
+        assertTrue(api.queries.isEmpty())
+
+        api.pages[0] = MangaPage(listOf(manga("r1"), manga("r2")), offset = 0, total = 2)
+        vm.applyFilters()
+        runCurrent()
+
+        // Empty query + non-default sort still searches, badge count stays 0, sort reaches the API.
+        assertFalse(vm.state.value.filterSheetOpen)
+        assertEquals(SearchSort.RATING, vm.state.value.filters.sort)
+        assertEquals(0, vm.state.value.activeFilterCount)
+        assertEquals(0, SearchFilters(sort = SearchSort.RATING).activeCount())
+        assertEquals(1, api.queries.size)
+        assertEquals(listOf(0), api.offsets)
+        assertEquals(SearchSort.RATING, api.filters.last().sort)
+        assertEquals(listOf("r1", "r2"), vm.state.value.results.map { it.id.value })
+
+        // Reset restores default sort alongside other draft filters.
+        vm.openFilters()
+        vm.toggleStatus(PublicationStatus.ONGOING)
+        vm.setDraftSort(SearchSort.YEAR)
+        assertEquals(1, vm.state.value.draftFilters.activeCount())
+        vm.resetDraft()
+        assertEquals(SearchFilters(), vm.state.value.draftFilters)
+        assertEquals(SearchSort.MOST_FOLLOWED, vm.state.value.draftFilters.sort)
+    }
+
+    @Test
+    fun changingSortResetsOffsetToZeroAndSearchesFromFirstPage() = runTest(dispatcher) {
+        api.pages[0] = MangaPage(listOf(manga("m1"), manga("m2")), offset = 0, total = 40)
+        api.pages[2] = MangaPage(listOf(manga("m3"), manga("m4")), offset = 2, total = 40)
+        val vm = SearchViewModel(repository, settings)
+        vm.setQuery("hero")
+        vm.submit()
+        runCurrent()
+        vm.loadMore()
+        runCurrent()
+        assertEquals(4, vm.state.value.results.size)
+        assertEquals(4, vm.state.value.nextOffset)
+
+        api.pages[0] = MangaPage(listOf(manga("u1"), manga("u2")), offset = 0, total = 10)
+        vm.openFilters()
+        vm.setDraftSort(SearchSort.LATEST_UPLOAD)
+        vm.applyFilters()
+        runCurrent()
+
+        assertEquals(SearchSort.LATEST_UPLOAD, vm.state.value.filters.sort)
+        assertEquals(SearchSort.LATEST_UPLOAD, api.filters.last().sort)
+        assertEquals("hero", api.queries.last())
+        assertEquals(0, api.offsets.last())
+        assertEquals(2, vm.state.value.nextOffset)
+        assertEquals(listOf("u1", "u2"), vm.state.value.results.map { it.id.value })
+        assertEquals(0, vm.state.value.activeFilterCount)
     }
 
     private fun manga(id: String) = Manga(

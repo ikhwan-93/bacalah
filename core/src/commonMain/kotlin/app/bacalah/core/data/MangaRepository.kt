@@ -115,10 +115,11 @@ class MangaRepository(
         return api.chapter(chapterId)
     }
 
-    /** The stored manga row for [id], or null when not stored locally. Never calls the network. */
+    /** The stored manga row for [id] enriched with cached metadata when available, or null when not stored locally. */
     suspend fun storedManga(id: MangaId): Manga? = withContext(Dispatchers.Default) {
         db.mangaQueries.selectMangaById(id.value).executeAsOneOrNull()?.let { row ->
-            storedManga(row.id, row.title, row.coverFileName, row.contentRating, row.addedAt)
+            val cached = settings.cachedMangaMetaJson(id.value)?.let { MangaMetaCodec.decode(it) }
+            cached ?: storedManga(row.id, row.title, row.coverFileName, row.contentRating, row.addedAt)
         }
     }
 
@@ -127,7 +128,7 @@ class MangaRepository(
             db.chapterQueries.selectChaptersByManga(mangaId.value).executeAsList().map { it.toChapter() },
         )
 
-    private fun saveManga(manga: Manga) {
+    private suspend fun saveManga(manga: Manga) {
         db.transaction {
             db.mangaQueries.insertMangaIfAbsent(
                 id = manga.id.value,
@@ -143,6 +144,13 @@ class MangaRepository(
                 contentRating = manga.contentRating.wire,
                 id = manga.id.value,
             )
+        }
+        try {
+            settings.putCachedMangaMetaJson(manga.id.value, MangaMetaCodec.encode(manga))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            // Cached metadata is best effort: a storage hiccup never fails saving details.
         }
     }
 

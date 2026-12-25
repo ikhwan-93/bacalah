@@ -88,6 +88,7 @@ import app.bacalah.core.AppContainer
 import app.bacalah.core.model.Manga
 import app.bacalah.core.model.MangaId
 import app.bacalah.core.model.PublicationStatus
+import app.bacalah.core.model.SearchSort
 import app.bacalah.core.model.Tag
 import app.bacalah.ui.LocalCoverTransitionKey
 import app.bacalah.ui.LocalSharedTransitionScope
@@ -264,6 +265,7 @@ fun SearchScreen(
             onToggleStatus = model::toggleStatus,
             onToggleDemographic = model::toggleDemographic,
             onSetYear = model::setYear,
+            onSetSort = model::setDraftSort,
             onCycleGenre = model::cycleGenre,
             onReset = model::resetDraft,
             onRetryTags = model::retryTags,
@@ -576,6 +578,7 @@ private fun FilterSheet(
     onToggleStatus: (PublicationStatus) -> Unit,
     onToggleDemographic: (String) -> Unit,
     onSetYear: (Int?) -> Unit,
+    onSetSort: (SearchSort) -> Unit,
     onCycleGenre: (String) -> Unit,
     onReset: () -> Unit,
     onRetryTags: () -> Unit,
@@ -603,7 +606,21 @@ private fun FilterSheet(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp),
             ) {
-                SectionHeading(text = "Status", modifier = Modifier.padding(top = 20.dp, bottom = 12.dp))
+                SectionHeading(text = "Sort", modifier = Modifier.padding(top = 20.dp, bottom = 12.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    SearchSort.entries.forEach { sort ->
+                        Pill(
+                            text = sort.label,
+                            selected = draft.sort == sort,
+                            onClick = { onSetSort(sort) },
+                        )
+                    }
+                }
+
+                SectionHeading(text = "Status", modifier = Modifier.padding(top = 32.dp, bottom = 12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp),

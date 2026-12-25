@@ -8,6 +8,7 @@ import app.bacalah.core.data.SettingsRepository
 import app.bacalah.core.format.Labels
 import app.bacalah.core.model.Manga
 import app.bacalah.core.model.PublicationStatus
+import app.bacalah.core.model.SearchSort
 import app.bacalah.core.model.Tag
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Count of active filter groups for the badge. Sort order is a display mode and never counts as a filter. */
 fun SearchFilters.activeCount(): Int =
     (if (status.isNotEmpty()) 1 else 0) +
         (if (genres.isNotEmpty() || excludedGenres.isNotEmpty()) 1 else 0) +
@@ -169,6 +171,10 @@ class SearchViewModel(
 
     fun setYear(year: Int?) {
         _state.update { s -> s.copy(draftFilters = s.draftFilters.copy(year = year)) }
+    }
+
+    fun setDraftSort(sort: SearchSort) {
+        _state.update { s -> s.copy(draftFilters = s.draftFilters.copy(sort = sort)) }
     }
 
     fun cycleGenre(tagId: String) {
@@ -329,8 +335,9 @@ class SearchViewModel(
         }
     }
 
+    // A non-default sort alone still triggers a search even though it doesn't count toward the filter badge.
     private fun isActiveQuery(query: String, filters: SearchFilters): Boolean =
-        query.isNotBlank() || filters.activeCount() > 0
+        query.isNotBlank() || filters.activeCount() > 0 || filters.sort != SearchSort.MOST_FOLLOWED
 
     private companion object {
         const val DEBOUNCE_MILLIS = 350L

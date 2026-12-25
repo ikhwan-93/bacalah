@@ -7,6 +7,7 @@ import app.bacalah.core.model.GroupId
 import app.bacalah.core.model.MangaId
 import app.bacalah.core.model.PublicationStatus
 import app.bacalah.core.model.ScanlationGroup
+import app.bacalah.core.model.SearchSort
 import app.bacalah.core.model.Tag
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.HttpClientEngineConfig
@@ -140,6 +141,25 @@ class KtorMangaDexApiTest {
         assertTrue(query.contains("year=2023"), query)
         assertTrue(query.contains("publicationDemographic[]=josei"), query)
         assertTrue(query.contains("publicationDemographic[]=shounen"), query)
+    }
+
+    @Test fun search_orders_by_requested_sort() = runTest {
+        val api = api { respondJson(MANGA_PAGE_JSON) }
+
+        api.search(MangaSearchFilters(sort = SearchSort.LATEST_UPLOAD), ContentPolicy.DEFAULT, offset = 0, limit = 20)
+        val latestQuery = requests.removeAt(0).url.toString()
+        assertTrue(latestQuery.contains("order[latestUploadedChapter]=desc"), latestQuery)
+        assertFalse(latestQuery.contains("order[followedCount]"), latestQuery)
+
+        api.search(MangaSearchFilters(sort = SearchSort.RATING), ContentPolicy.DEFAULT, offset = 0, limit = 20)
+        val ratingQuery = requests.removeAt(0).url.toString()
+        assertTrue(ratingQuery.contains("order[rating]=desc"), ratingQuery)
+        assertFalse(ratingQuery.contains("order[followedCount]"), ratingQuery)
+
+        api.search(MangaSearchFilters(title = "prison"), ContentPolicy.DEFAULT, offset = 0, limit = 20)
+        val defaultQuery = requests.removeAt(0).url.toString()
+        assertTrue(defaultQuery.contains("order[followedCount]=desc"), defaultQuery)
+        assertTrue(defaultQuery.contains("title=prison"), defaultQuery)
     }
 
     @Test fun search_omits_title_when_blank() = runTest {

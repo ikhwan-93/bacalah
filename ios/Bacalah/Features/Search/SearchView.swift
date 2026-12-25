@@ -126,7 +126,7 @@ struct SearchView: View {
     // MARK: - Results
 
     private var isIdle: Bool {
-        model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.filters.activeCount == 0
+        model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.filters.activeCount == 0 && model.filters.sortToken == "MOST_FOLLOWED"
     }
 
     private var resultsArea: some View {
@@ -322,6 +322,7 @@ private struct FilterSheetView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
+                    sortSection
                     statusSection
                     demographicsSection
                     yearSection
@@ -354,6 +355,21 @@ private struct FilterSheetView: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+    }
+
+    private var sortSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeading("Sort")
+            ChipFlowLayout(spacing: 8, lineSpacing: 0) {
+                ForEach(searchSortTokens, id: \.self) { token in
+                    Pill(
+                        text: IosFormat.shared.searchSortLabel(sortToken: token),
+                        selected: model.draft.sortToken == token,
+                        action: { model.setDraftSort(token) }
+                    )
+                }
+            }
+        }
     }
 
     private var statusSection: some View {

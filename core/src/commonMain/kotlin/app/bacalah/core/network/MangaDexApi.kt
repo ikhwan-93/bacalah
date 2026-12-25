@@ -9,6 +9,7 @@ import app.bacalah.core.model.MangaId
 import app.bacalah.core.model.MangaPage
 import app.bacalah.core.model.MangaStatistics
 import app.bacalah.core.model.PublicationStatus
+import app.bacalah.core.model.SearchSort
 import app.bacalah.core.model.Tag
 
 data class AtHomeServer(
@@ -25,6 +26,7 @@ data class MangaSearchFilters(
     val excludedTags: List<String> = emptyList(),
     val year: Int? = null,
     val demographics: List<String> = emptyList(),
+    val sort: SearchSort = SearchSort.MOST_FOLLOWED,
 )
 
 interface MangaDexApi {
@@ -39,7 +41,7 @@ interface MangaDexApi {
      */
     suspend fun latestChapters(chapterIds: List<ChapterId>, language: String, limit: Int): List<Chapter>
 
-    /** Searches manga matching [filters], ordered by popularity (`order[followedCount]=desc`). */
+    /** Searches manga matching [filters], ordered by `filters.sort` (default Most followed, `order[followedCount]=desc`). */
     suspend fun search(filters: MangaSearchFilters, policy: ContentPolicy, offset: Int, limit: Int): MangaPage
 
     /**

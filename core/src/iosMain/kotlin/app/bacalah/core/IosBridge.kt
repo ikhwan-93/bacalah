@@ -11,6 +11,7 @@ import app.bacalah.core.model.GroupId
 import app.bacalah.core.model.MangaId
 import app.bacalah.core.model.PublicationStatus
 import app.bacalah.core.model.ReadingDirection
+import app.bacalah.core.model.SearchSort
 import app.bacalah.core.model.ReadingStatus
 import app.bacalah.core.model.ScanlationGroup
 import app.bacalah.core.reader.LoadedChapter
@@ -95,6 +96,9 @@ object IosFormat {
 
     fun pagesLabel(pages: Int): String = Labels.pagesLabel(pages)
 
+    fun searchSortLabel(sortToken: String): String =
+        (SearchSort.entries.firstOrNull { it.name == sortToken } ?: SearchSort.MOST_FOLLOWED).label
+
     fun downloadSummary(downloading: Int, paused: Int, failed: Int, saved: Int, total: Int): String =
         Labels.downloadSummary(downloading, paused, failed, saved, total)
 
@@ -173,6 +177,7 @@ class IosApi internal constructor(private val app: AppContainer) {
         year: Int?,
         demographics: List<String>,
         offset: Int,
+        sortToken: String = "MOST_FOLLOWED",
     ): IosResult<IosPage> = runCatchingIos {
         val filters = SearchFilters(
             status = statuses.mapNotNull(::publicationStatus),
@@ -180,6 +185,7 @@ class IosApi internal constructor(private val app: AppContainer) {
             excludedGenres = excludedGenreIds,
             year = year,
             demographics = demographics,
+            sort = SearchSort.entries.firstOrNull { it.name == sortToken } ?: SearchSort.MOST_FOLLOWED,
         )
         app.search.search(query, filters, offset).toIos()
     }
@@ -243,6 +249,8 @@ class IosApi internal constructor(private val app: AppContainer) {
     fun showAdultContent(listener: IosListener): CancelHandle = watch(app.settings.showAdultContent, listener)
 
     fun dataSaver(listener: IosListener): CancelHandle = watch(app.settings.dataSaver, listener)
+
+    fun chapterNewestFirst(listener: IosListener): CancelHandle = watch(app.settings.chapterNewestFirst, listener)
 
     fun contentPolicy(listener: IosListener): CancelHandle = watch(app.settings.contentPolicy, listener)
 
@@ -318,6 +326,10 @@ class IosApi internal constructor(private val app: AppContainer) {
 
     suspend fun setDataSaver(value: Boolean) {
         app.settings.setDataSaver(value)
+    }
+
+    suspend fun setChapterNewestFirst(value: Boolean) {
+        app.settings.setChapterNewestFirst(value)
     }
 
     suspend fun setShowAdultContent(value: Boolean) {
